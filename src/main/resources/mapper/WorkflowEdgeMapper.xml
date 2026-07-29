@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.agentforge.workflow.mapper.WorkflowEdgeMapper">
+
+    <resultMap id="workflowEdgeResultMap" type="com.agentforge.workflow.entity.WorkflowEdge">
+        <id property="id" column="id"/>
+        <result property="workflowId" column="workflow_id"/>
+        <result property="sourceNodeKey" column="source_node_key"/>
+        <result property="targetNodeKey" column="target_node_key"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <select id="findByWorkflowId" resultMap="workflowEdgeResultMap">
+        SELECT id, workflow_id, source_node_key, target_node_key, created_at
+        FROM workflow_edge
+        WHERE workflow_id = #{workflowId}
+        ORDER BY id ASC
+    </select>
+
+    <insert id="batchInsert">
+        INSERT INTO workflow_edge (workflow_id, source_node_key, target_node_key)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{workflowId}, #{item.sourceNodeKey}, #{item.targetNodeKey})
+        </foreach>
+    </insert>
+
+    <delete id="deleteByWorkflowId">
+        DELETE FROM workflow_edge WHERE workflow_id = #{workflowId}
+    </delete>
+
+</mapper>

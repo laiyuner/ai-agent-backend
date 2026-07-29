@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.agentforge.user.mapper.UserMapper">
+
+    <resultMap id="userResultMap" type="com.agentforge.user.entity.UserAccount">
+        <id property="id" column="id"/>
+        <result property="username" column="username"/>
+        <result property="passwordHash" column="password_hash"/>
+        <result property="email" column="email"/>
+        <result property="displayName" column="display_name"/>
+        <result property="status" column="status"/>
+        <result property="lastLoginAt" column="last_login_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <select id="findById" resultMap="userResultMap">
+        SELECT id, username, password_hash, email, display_name, status,
+               last_login_at, created_at, updated_at
+        FROM user_account WHERE id = #{id}
+    </select>
+
+    <select id="findByUsername" resultMap="userResultMap">
+        SELECT id, username, password_hash, email, display_name, status,
+               last_login_at, created_at, updated_at
+        FROM user_account WHERE username = #{username}
+    </select>
+
+    <select id="findByPage" resultMap="userResultMap">
+        SELECT id, username, password_hash, email, display_name, status,
+               last_login_at, created_at, updated_at
+        FROM user_account
+        <where>
+            <if test="keyword != null and keyword != ''">
+                username LIKE CONCAT('%', #{keyword}, '%')
+                OR display_name LIKE CONCAT('%', #{keyword}, '%')
+                OR email LIKE CONCAT('%', #{keyword}, '%')
+            </if>
+        </where>
+        ORDER BY created_at DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM user_account
+        <where>
+            <if test="keyword != null and keyword != ''">
+                username LIKE CONCAT('%', #{keyword}, '%')
+                OR display_name LIKE CONCAT('%', #{keyword}, '%')
+                OR email LIKE CONCAT('%', #{keyword}, '%')
+            </if>
+        </where>
+    </select>
+
+    <insert id="insert" parameterType="com.agentforge.user.entity.UserAccount" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO user_account (username, password_hash, email, display_name, status)
+        VALUES (#{username}, #{passwordHash}, #{email}, #{displayName}, #{status})
+    </insert>
+
+    <update id="update" parameterType="com.agentforge.user.entity.UserAccount">
+        UPDATE user_account
+        <set>
+            <if test="email != null">email = #{email},</if>
+            <if test="displayName != null">display_name = #{displayName},</if>
+            <if test="status != null">status = #{status},</if>
+        </set>
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateLastLoginAt">
+        UPDATE user_account SET last_login_at = #{lastLoginAt} WHERE id = #{id}
+    </update>
+
+    <update id="updatePassword">
+        UPDATE user_account SET password_hash = #{passwordHash}, status = #{status} WHERE id = #{id}
+    </update>
+
+    <update id="updateStatus">
+        UPDATE user_account SET status = #{status} WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM user_account WHERE id = #{id}
+    </delete>
+
+</mapper>

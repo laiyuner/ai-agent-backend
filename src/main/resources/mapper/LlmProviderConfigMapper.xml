@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.agentforge.llm.mapper.LlmProviderConfigMapper">
+
+    <resultMap id="llmProviderConfigResultMap" type="com.agentforge.llm.entity.LlmProviderConfig">
+        <id property="id" column="id"/>
+        <result property="provider" column="provider"/>
+        <result property="apiKeyEncrypted" column="api_key_encrypted"/>
+        <result property="baseUrl" column="base_url"/>
+        <result property="enabled" column="enabled"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <select id="findById" resultMap="llmProviderConfigResultMap">
+        SELECT id, provider, api_key_encrypted, base_url, enabled, created_at, updated_at
+        FROM llm_provider_config WHERE id = #{id}
+    </select>
+
+    <select id="findByProvider" resultMap="llmProviderConfigResultMap">
+        SELECT id, provider, api_key_encrypted, base_url, enabled, created_at, updated_at
+        FROM llm_provider_config WHERE provider = #{provider}
+    </select>
+
+    <select id="findAll" resultMap="llmProviderConfigResultMap">
+        SELECT id, provider, api_key_encrypted, base_url, enabled, created_at, updated_at
+        FROM llm_provider_config
+        ORDER BY provider ASC
+    </select>
+
+    <insert id="insert" parameterType="com.agentforge.llm.entity.LlmProviderConfig"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO llm_provider_config (provider, api_key_encrypted, base_url, enabled)
+        VALUES (#{provider}, #{apiKeyEncrypted}, #{baseUrl}, #{enabled})
+    </insert>
+
+    <update id="update" parameterType="com.agentforge.llm.entity.LlmProviderConfig">
+        UPDATE llm_provider_config
+        <set>
+            <if test="apiKeyEncrypted != null">api_key_encrypted = #{apiKeyEncrypted},</if>
+            <if test="baseUrl != null">base_url = #{baseUrl},</if>
+            <if test="enabled != null">enabled = #{enabled},</if>
+        </set>
+        WHERE provider = #{provider}
+    </update>
+
+    <select id="existsByProvider" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM llm_provider_config WHERE provider = #{provider})
+    </select>
+
+</mapper>

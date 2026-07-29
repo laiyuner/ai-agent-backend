@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.agentforge.user.mapper.RoleMapper">
+
+    <resultMap id="roleResultMap" type="com.agentforge.user.entity.Role">
+        <id property="id" column="id"/>
+        <result property="name" column="name"/>
+        <result property="description" column="description"/>
+        <result property="isBuiltin" column="is_builtin"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <select id="findById" resultMap="roleResultMap">
+        SELECT id, name, description, is_builtin, created_at FROM role WHERE id = #{id}
+    </select>
+
+    <select id="findByName" resultMap="roleResultMap">
+        SELECT id, name, description, is_builtin, created_at FROM role WHERE name = #{name}
+    </select>
+
+    <select id="findAll" resultMap="roleResultMap">
+        SELECT id, name, description, is_builtin, created_at FROM role ORDER BY id
+    </select>
+
+    <select id="findByUserId" resultMap="roleResultMap">
+        SELECT r.id, r.name, r.description, r.is_builtin, r.created_at
+        FROM role r
+        INNER JOIN user_role ur ON r.id = ur.role_id
+        WHERE ur.user_id = #{userId}
+        ORDER BY r.id
+    </select>
+
+    <insert id="insert" parameterType="com.agentforge.user.entity.Role" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO role (name, description, is_builtin) VALUES (#{name}, #{description}, #{isBuiltin})
+    </insert>
+
+    <insert id="insertUserRole">
+        INSERT INTO user_role (user_id, role_id) VALUES (#{userId}, #{roleId})
+        ON CONFLICT DO NOTHING
+    </insert>
+
+    <delete id="deleteUserRole">
+        DELETE FROM user_role WHERE user_id = #{userId} AND role_id = #{roleId}
+    </delete>
+
+    <delete id="deleteAllUserRoles">
+        DELETE FROM user_role WHERE user_id = #{userId}
+    </delete>
+
+</mapper>

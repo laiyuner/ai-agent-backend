@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.agentforge.mcp.mapper.McpServerMapper">
+
+    <resultMap id="mcpServerResultMap" type="com.agentforge.mcp.entity.McpServer">
+        <id property="id" column="id"/>
+        <result property="name" column="name"/>
+        <result property="description" column="description"/>
+        <result property="transportType" column="transport_type"/>
+        <result property="command" column="command"/>
+        <result property="args" column="args"
+                typeHandler="com.agentforge.common.JsonStringListTypeHandler"/>
+        <result property="envVars" column="env_vars"
+                typeHandler="com.agentforge.common.JsonStringMapTypeHandler"/>
+        <result property="url" column="url"/>
+        <result property="enabled" column="enabled"/>
+        <result property="ownerId" column="owner_id"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <select id="findById" resultMap="mcpServerResultMap">
+        SELECT id, name, description, transport_type, command, args, env_vars, url,
+               enabled, owner_id, created_at, updated_at
+        FROM mcp_server WHERE id = #{id}
+    </select>
+
+    <!--
+        mcp_server 表无 is_public 列（与 agent/workflow 不同），
+        因为 MCP 服务器配置可能包含敏感的 env_vars（如 API Key），
+        所以是 owner 私有资源：非 ADMIN 只能查询自己的。
+    -->
+    <select id="findByPage" resultMap="mcpServerResultMap">
+        SELECT id, name, description, transport_type, command, args, env_vars, url,
+               enabled, owner_id, created_at, updated_at
+        FROM mcp_server
+        <where>
+            <if test="!isAdmin">
+                owner_id = #{ownerId}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND name LIKE CONCAT('%', #{keyword}, '%')
+            </if>
+        </where>
+        ORDER BY created_at DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM mcp_server
+        <where>
+            <if test="!isAdmin">
+                owner_id = #{ownerId}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND name LIKE CONCAT('%', #{keyword}, '%')
+            </if>
+        </where>
+    </select>
+
+    <insert id="insert" parameterType="com.agentforge.mcp.entity.McpServer"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO mcp_server (name, description, transport_type, command, args, env_vars, url, enabled, owner_id)
+        VALUES (#{name}, #{description}, #{transportType}, #{command},
+                #{args, typeHandler=com.agentforge.common.JsonStringListTypeHandler},
+                #{envVars, typeHandler=com.agentforge.common.JsonStringMapTypeHandler},
+                #{url}, #{enabled}, #{ownerId})
+    </insert>
+
+    <update id="update" parameterType="com.agentforge.mcp.entity.McpServer">
+        UPDATE mcp_server
+        <set>
+            <if test="name != null">name = #{name},</if>
+            <if test="description != null">description = #{description},</if>
+            <if test="transportType != null">transport_type = #{transportType},</if>
+            <if test="command != null">command = #{command},</if>
+            <if test="args != null">args = #{args, typeHandler=com.agentforge.common.JsonStringListTypeHandler},</if>
+            <if test="envVars != null">env_vars = #{envVars, typeHandler=com.agentforge.common.JsonStringMapTypeHandler},</if>
+            <if test="url != null">url = #{url},</if>
+            <if test="enabled != null">enabled = #{enabled},</if>
+        </set>
+        WHERE id = #{id}
+    </update>
+
+    <delete id="delete">
+        DELETE FROM mcp_server WHERE id = #{id}
+    </delete>
+
+    <select id="countByAgentId" resultType="int">
+        SELECT COUNT(*) FROM agent_mcp WHERE mcp_server_id = #{mcpServerId}
+    </select>
+
+</mapper>

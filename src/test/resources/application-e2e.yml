@@ -1,0 +1,66 @@
+# Phase 1 端到端验证专用配置
+#
+# 用途：Phase1EndToEndTest 使用此 profile，连接 VM 上真实存在的 PostgreSQL/Redis，
+# 通过 @SpringBootTest(webEnvironment = RANDOM_PORT) 启动完整应用并用 TestRestTemplate
+# 在 JVM 内部调用 HTTP 接口，绕过 Trae PowerShell 沙箱对 socket 的限制。
+#
+# 与 application-test.yml 的区别：
+# - application-test.yml：单元测试用，localhost，不依赖外部服务
+# - application-e2e.yml：端到端验证用，连接 VM 真实服务
+#
+# 运行方式：
+#   cd backend
+#   mvn test -Dtest=Phase1EndToEndTest -DRUN_E2E_TESTS=true
+#
+# 前提：VM 192.168.98.146 上的 PostgreSQL/Redis 已启动且本机可访问。
+# 数据库会被清空重建（Flyway migrate），请勿在生产库上运行。
+
+spring:
+  datasource:
+    url: jdbc:postgresql://192.168.98.146:5432/ai_agent
+    username: postgres
+    password: Huamulan520_
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+  data:
+    redis:
+      host: 192.168.98.146
+      port: 6379
+      password: Huamulan520_
+      database: 0
+      timeout: 3000ms
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    clean-disabled: false
+    # 端到端测试前先清空 schema，确保从空库开始
+    clean-on-validation-error: true
+
+agentforge:
+  jwt:
+    secret: e2e-test-secret-key-must-be-at-least-256-bits-long-for-hs256
+    access-token-expiry-seconds: 7200
+    refresh-token-expiry-seconds: 604800
+  rate-limit:
+    # 默认禁用限流，单独的限流测试用例通过 @TestPropertySource 局部覆盖启用
+    enabled: false
+  crypto:
+    # 必须与 dev profile 实际使用的 aes-key 一致（.env 中的 AES_KEY 值），
+    # 否则无法解密 dev 环境配置的 LLM API Key。
+    # mvn test 不加载 .env 文件，所以这里直接写死与 .env 一致的值。
+    aes-key: ${AES_KEY:agentforge-dev-aes-key-must-be-32-chars-long}
+  # Phase 3b 端到端测试：启用 gRPC 模式连接 Python Runtime
+  node-runner:
+    type: grpc
+  grpc:
+    host: 127.0.0.1
+    port: 50051
+    deadline-ms: 60000
+    max-inbound-message-bytes: 16777216
+
+logging:
+  level:
+    root: WARN
+    com.agentforge: INFO

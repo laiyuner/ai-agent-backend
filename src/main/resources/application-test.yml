@@ -1,0 +1,26 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/agentforge_test
+    username: ${DB_USER:agentforge}
+    password: ${DB_PASSWORD:agentforge}
+    driver-class-name: org.postgresql.Driver
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  rabbitmq:
+    host: localhost
+    port: 5672
+
+logging:
+  level:
+    root: WARN
+    com.agentforge: DEBUG
+
+agentforge:
+  jwt:
+    secret: test-secret-key-must-be-at-least-256-bits-long-for-hs256-algorithm
+  rate-limit:
+    enabled: false
+  crypto:
+    aes-key: test-aes-key-must-be-32-chars-long!!

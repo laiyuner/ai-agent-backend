@@ -1,0 +1,145 @@
+syntax = "proto3";
+
+package agentforge;
+
+option java_package = "com.agentforge.grpc";
+option java_multiple_files = true;
+option java_outer_classname = "AgentRuntimeProto";
+
+// Agent 运行时服务：Java 编排层调用 Python 执行层
+// 通信模式：server-side streaming
+// Java 侧发送 ExecuteNodeRequest，Python 侧流式返回多个 ExecuteNodeResponse
+service AgentRuntime {
+    // 执行单个节点（server-side streaming）
+    // 流式响应支持四种事件类型：chunk（文本分片）、tool_call（工具调用）、final（最终结果）、error（错误）
+    rpc ExecuteNode(ExecuteNodeRequest) returns (stream ExecuteNodeResponse);
+}
+
+// 节点执行请求
+message ExecuteNodeRequest {
+    // 工作流执行 ID（用于日志关联和状态查询）
+    int64 run_id = 1;
+    // 节点标识（如 researcher / analyst，对应 DAG 中的 node_key）
+    string node_key = 2;
+    // Agent 配置（含 LLM 参数、系统提示词等）
+    AgentConfig agent_config = 3;
+    // 已聚合的输入上下文（含工作流初始输入 + 上游节点输出，由 ContextManager 聚合）
+    string input = 4;
+    // MCP 服务器配置列表（3c 阶段使用，3b 阶段为空列表）
+    repeated McpServerConfig mcp_servers = 5;
+    // 单次执行超时（毫秒），超过此时间 Python 侧主动终止并返回 error 事件
+    int32 timeout_ms = 6;
+}
+
+// Agent 配置（对应数据库 agent 表的核心字段）
+message AgentConfig {
+    // 系统提示词（定义 Agent 角色、行为规范、输出格式）
+    string system_prompt = 1;
+    // LLM 供应商标识（zhipu / deepseek / openai）
+    string llm_provider = 2;
+    // LLM 模型名（如 glm-4-flash / deepseek-chat / gpt-3.5-turbo）
+    string llm_model = 3;
+    // LLM 调用参数（key-value 字符串形式，Python 侧自行做类型转换）
+    // 常见 key：
+    //   temperature（Double，采样温度，0.0-2.0）
+    //   max_tokens（Integer，最大输出 token 数）
+    //   top_p（Double，核采样概率，0.0-1.0）
+    // protobuf 不支持任意 JSON，故用 map<string,string>
+    map<string, string> llm_params = 4;
+    // 最大重试次数（LLM 调用失败时的重试次数，指数退避）
+    int32 retry_count = 5;
+    // 单次 LLM 调用超时（毫秒）
+    int32 timeout_ms = 6;
+    // LLM API Key（由 Java 侧从 llm_provider_config 表解密后传入，不记录日志）
+    string api_key = 7;
+    // LLM API Base URL（为空时 Python 侧使用 provider 默认值）
+    string base_url = 8;
+    // Agent 执行模式：react（ReAct 提示词模式）/ openai_functions（OpenAI Functions 模式）
+    // 默认 react
+    string agent_type = 9;
+}
+
+// MCP 服务器配置（3c 阶段使用，3b 阶段 mcp_servers 列表为空）
+message McpServerConfig {
+    // MCP 服务器名称
+    string name = 1;
+    // 传输类型：stdio（子进程）/ sse（HTTP 流）
+    string transport_type = 2;
+    // stdio 模式下的启动命令（如 npx / python）
+    string command = 3;
+    // stdio 模式下的命令参数（如 ["-y", "@mcp/server-brave-search"]）
+    repeated string args = 4;
+    // 环境变量（key-value 形式，如 {"API_KEY": "xxx"}）
+    map<string, string> env_vars = 5;
+    // sse 模式下的服务器 URL
+    string url = 6;
+    // 启用的工具名白名单（来自 agent_mcp.enabled_tools JSONB 字段）
+    // 空列表表示启用该 MCP 服务器的全部工具；
+    // 非空列表表示仅启用列出的工具，其他工具在 LangChain 适配时被过滤掉
+    repeated string enabled_tools = 7;
+}
+
+// 节点执行响应（流式，每个事件一条消息）
+message ExecuteNodeResponse {
+    // 响应负载（四选一，同一时刻只包含一种事件）
+    oneof payload {
+        // 流式输出分片（LLM 生成的文本片段，增量推送）
+        ChunkResult chunk = 1;
+        // 工具调用事件（Agent 调用 MCP 工具时触发）
+        ToolCallEvent tool_call = 2;
+        // 最终结果（执行完成后的总结，含完整输出和 token 统计）
+        FinalResult final = 3;
+        // 错误结果（执行异常时返回，终止本次流）
+        ErrorResult error = 4;
+    }
+}
+
+// 流式输出分片
+message ChunkResult {
+    // 文本分片（LLM 生成的部分文本，Java 侧需累积）
+    string text = 1;
+}
+
+// 工具调用事件（流式推送，工具开始时 result 为空，结束时 result 含返回值）
+message ToolCallEvent {
+    // 工具名称（如 brave_search / file_reader）
+    string tool_name = 1;
+    // 工具入参（JSON 字符串，便于跨语言解析）
+    string args = 2;
+    // 工具返回结果（JSON 字符串，工具调用开始时为空，结束时填充）
+    string result = 3;
+}
+
+// 最终结果（执行完成后发送，标志本次流结束）
+message FinalResult {
+    // 完整输出文本（与 chunk 累积的内容一致，便于 Java 侧不依赖累积逻辑）
+    string output = 1;
+    // 提示词 token 数（含系统提示词 + 输入上下文）
+    int32 prompt_tokens = 2;
+    // 补全 token 数（LLM 生成的输出 token 数）
+    int32 completion_tokens = 3;
+    // 总 token 数（prompt_tokens + completion_tokens）
+    int32 total_tokens = 4;
+    // 工具调用记录列表（本次执行中所有工具调用的完整记录）
+    repeated ToolCallRecord tool_calls = 5;
+    // 执行耗时（毫秒，从 Python 侧开始处理到生成最终结果）
+    int64 duration_ms = 6;
+}
+
+// 工具调用记录（最终结果中包含，与 ToolCallEvent 区别在于 ToolCallRecord 是完整记录）
+message ToolCallRecord {
+    // 工具名称
+    string tool_name = 1;
+    // 工具入参（JSON 字符串）
+    string args = 2;
+    // 工具返回结果（JSON 字符串）
+    string result = 3;
+}
+
+// 错误结果（执行异常时返回，标志本次流异常终止）
+message ErrorResult {
+    // 错误信息（人类可读的错误描述）
+    string message = 1;
+    // 错误类型（Python 异常类名，如 TimeoutError / ValueError / ConnectionError）
+    string error_type = 2;
+}

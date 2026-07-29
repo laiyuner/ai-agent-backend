@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.agentforge.run.mapper.NodeRunMapper">
+
+    <resultMap id="nodeRunResultMap" type="com.agentforge.run.entity.NodeRun">
+        <id property="id" column="id"/>
+        <result property="workflowRunId" column="workflow_run_id"/>
+        <result property="nodeKey" column="node_key"/>
+        <result property="agentId" column="agent_id"/>
+        <result property="status" column="status"/>
+        <result property="inputContext" column="input_context"
+                typeHandler="com.agentforge.common.JsonObjectMapTypeHandler"/>
+        <result property="output" column="output"/>
+        <result property="tokensUsed" column="tokens_used"
+                typeHandler="com.agentforge.common.JsonObjectMapTypeHandler"/>
+        <result property="toolCalls" column="tool_calls"
+                typeHandler="com.agentforge.common.JsonObjectMapTypeHandler"/>
+        <result property="retryCount" column="retry_count"/>
+        <result property="startedAt" column="started_at"/>
+        <result property="finishedAt" column="finished_at"/>
+        <result property="errorMsg" column="error_msg"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <sql id="baseColumns">
+        id, workflow_run_id, node_key, agent_id, status, input_context, output,
+        tokens_used, tool_calls, retry_count, started_at, finished_at, error_msg, created_at
+    </sql>
+
+    <insert id="insert" parameterType="com.agentforge.run.entity.NodeRun"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO node_run (workflow_run_id, node_key, agent_id, status, input_context,
+                              output, tokens_used, tool_calls, retry_count, started_at, finished_at, error_msg)
+        VALUES (#{workflowRunId}, #{nodeKey}, #{agentId}, #{status},
+                #{inputContext, typeHandler=com.agentforge.common.JsonObjectMapTypeHandler},
+                #{output},
+                #{tokensUsed, typeHandler=com.agentforge.common.JsonObjectMapTypeHandler},
+                #{toolCalls, typeHandler=com.agentforge.common.JsonObjectMapTypeHandler},
+                #{retryCount}, #{startedAt}, #{finishedAt}, #{errorMsg})
+    </insert>
+
+    <select id="findById" resultMap="nodeRunResultMap">
+        SELECT <include refid="baseColumns"/>
+        FROM node_run WHERE id = #{id}
+    </select>
+
+    <select id="findByWorkflowRunId" resultMap="nodeRunResultMap">
+        SELECT <include refid="baseColumns"/>
+        FROM node_run WHERE workflow_run_id = #{workflowRunId}
+        ORDER BY created_at ASC
+    </select>
+
+    <update id="updateStatus">
+        UPDATE node_run SET status = #{status} WHERE id = #{id}
+    </update>
+
+    <update id="updateStartedAt">
+        UPDATE node_run
+        SET started_at = CURRENT_TIMESTAMP, status = #{status}
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateResult">
+        UPDATE node_run
+        SET finished_at = CURRENT_TIMESTAMP,
+            status = #{status},
+            output = #{output},
+            input_context = #{inputContext, typeHandler=com.agentforge.common.JsonObjectMapTypeHandler},
+            tokens_used = #{tokensUsed, typeHandler=com.agentforge.common.JsonObjectMapTypeHandler},
+            tool_calls = #{toolCalls, typeHandler=com.agentforge.common.JsonObjectMapTypeHandler},
+            error_msg = #{errorMsg}
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateRetryCount">
+        UPDATE node_run
+        SET retry_count = #{retryCount}, status = #{status}
+        WHERE id = #{id}
+    </update>
+
+</mapper>

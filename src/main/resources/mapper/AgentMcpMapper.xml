@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.agentforge.agent.mapper.AgentMcpMapper">
+
+    <resultMap id="agentMcpResultMap" type="com.agentforge.agent.entity.AgentMcp">
+        <id property="agentId" column="agent_id"/>
+        <id property="mcpServerId" column="mcp_server_id"/>
+        <result property="enabledTools" column="enabled_tools"
+                typeHandler="com.agentforge.common.JsonStringListTypeHandler"/>
+        <result property="createdAt" column="created_at"/>
+        <!-- 联表查询填充的额外字段，不持久化到 agent_mcp 表 -->
+        <result property="mcpServerName" column="mcp_server_name"/>
+    </resultMap>
+
+    <!--
+        联表查询 agent_mcp + mcp_server，填充 mcp_server_name 便于前端展示。
+        AgentMcp.mcpServerName 是非持久化字段，仅由这里的联表查询填充。
+    -->
+    <select id="findByAgentId" resultMap="agentMcpResultMap">
+        SELECT am.agent_id, am.mcp_server_id, am.enabled_tools, am.created_at,
+               ms.name AS mcp_server_name
+        FROM agent_mcp am
+        INNER JOIN mcp_server ms ON am.mcp_server_id = ms.id
+        WHERE am.agent_id = #{agentId}
+        ORDER BY am.created_at ASC
+    </select>
+
+    <insert id="batchInsert">
+        INSERT INTO agent_mcp (agent_id, mcp_server_id, enabled_tools)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{agentId}, #{item.mcpServerId},
+             #{item.enabledTools, typeHandler=com.agentforge.common.JsonStringListTypeHandler})
+        </foreach>
+    </insert>
+
+    <delete id="deleteByAgentId">
+        DELETE FROM agent_mcp WHERE agent_id = #{agentId}
+    </delete>
+
+    <select id="countByMcpServerId" resultType="int">
+        SELECT COUNT(*) FROM agent_mcp WHERE mcp_server_id = #{mcpServerId}
+    </select>
+
+</mapper>

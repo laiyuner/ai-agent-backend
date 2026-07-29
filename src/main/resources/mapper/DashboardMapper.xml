@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.agentforge.dashboard.mapper.DashboardMapper">
+
+    <!-- 统计工作流数量：owner_id 为 null 时查全部（ADMIN），否则查自己的 -->
+    <select id="countWorkflows" resultType="long">
+        SELECT COUNT(*) FROM workflow
+        <where>
+            <if test="ownerId != null">
+                owner_id = #{ownerId}
+            </if>
+        </where>
+    </select>
+
+    <!-- 统计 Agent 数量 -->
+    <select id="countAgents" resultType="long">
+        SELECT COUNT(*) FROM agent
+        <where>
+            <if test="ownerId != null">
+                owner_id = #{ownerId}
+            </if>
+        </where>
+    </select>
+
+    <!-- 统计今日执行次数：triggered_by 为 null 时查全部（ADMIN） -->
+    <select id="countRunsToday" resultType="long">
+        SELECT COUNT(*) FROM workflow_run
+        WHERE created_at >= CURRENT_DATE
+        <if test="userId != null">
+            AND triggered_by = #{userId}
+        </if>
+    </select>
+
+    <!-- 统计今日成功执行次数 -->
+    <select id="countSuccessfulRunsToday" resultType="long">
+        SELECT COUNT(*) FROM workflow_run
+        WHERE created_at >= CURRENT_DATE
+          AND status = 'SUCCESS'
+        <if test="userId != null">
+            AND triggered_by = #{userId}
+        </if>
+    </select>
+
+    <!-- 统计今日平均耗时（毫秒）：EXTRACT(EPOCH FROM interval) 返回秒数，乘 1000 转毫秒 -->
+    <select id="avgDurationToday" resultType="java.lang.Long">
+        SELECT CAST(AVG(EXTRACT(EPOCH FROM (finished_at - started_at)) * 1000) AS BIGINT)
+        FROM workflow_run
+        WHERE created_at >= CURRENT_DATE
+          AND finished_at IS NOT NULL
+          AND started_at IS NOT NULL
+        <if test="userId != null">
+            AND triggered_by = #{userId}
+        </if>
+    </select>
+
+    <!-- 统计今日 token 用量：COALESCE 防 SUM 返回 null -->
+    <select id="sumTokensToday" resultType="java.lang.Long">
+        SELECT COALESCE(SUM(total_tokens), 0)
+        FROM workflow_run
+        WHERE created_at >= CURRENT_DATE
+        <if test="userId != null">
+            AND triggered_by = #{userId}
+        </if>
+    </select>
+
+</mapper>

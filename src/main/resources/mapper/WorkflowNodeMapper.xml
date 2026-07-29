@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.agentforge.workflow.mapper.WorkflowNodeMapper">
+
+    <resultMap id="workflowNodeResultMap" type="com.agentforge.workflow.entity.WorkflowNode">
+        <id property="id" column="id"/>
+        <result property="workflowId" column="workflow_id"/>
+        <result property="nodeKey" column="node_key"/>
+        <result property="agentId" column="agent_id"/>
+        <result property="inputStrategy" column="input_strategy"/>
+        <result property="inputTemplate" column="input_template"/>
+        <result property="condition" column="condition"/>
+        <result property="positionX" column="position_x"/>
+        <result property="positionY" column="position_y"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <select id="findByWorkflowId" resultMap="workflowNodeResultMap">
+        SELECT id, workflow_id, node_key, agent_id, input_strategy, input_template,
+               condition, position_x, position_y, created_at, updated_at
+        FROM workflow_node
+        WHERE workflow_id = #{workflowId}
+        ORDER BY id ASC
+    </select>
+
+    <insert id="batchInsert">
+        INSERT INTO workflow_node (workflow_id, node_key, agent_id, input_strategy,
+                                   input_template, condition, position_x, position_y)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{workflowId}, #{item.nodeKey}, #{item.agentId}, #{item.inputStrategy},
+             #{item.inputTemplate}, #{item.condition}, #{item.positionX}, #{item.positionY})
+        </foreach>
+    </insert>
+
+    <delete id="deleteByWorkflowId">
+        DELETE FROM workflow_node WHERE workflow_id = #{workflowId}
+    </delete>
+
+</mapper>

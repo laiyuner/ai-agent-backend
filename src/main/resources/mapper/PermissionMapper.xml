@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.agentforge.user.mapper.PermissionMapper">
+
+    <resultMap id="permissionResultMap" type="com.agentforge.user.entity.Permission">
+        <id property="id" column="id"/>
+        <result property="code" column="code"/>
+        <result property="resource" column="resource"/>
+        <result property="action" column="action"/>
+        <result property="description" column="description"/>
+    </resultMap>
+
+    <select id="findById" resultMap="permissionResultMap">
+        SELECT id, code, resource, action, description FROM permission WHERE id = #{id}
+    </select>
+
+    <select id="findByCode" resultMap="permissionResultMap">
+        SELECT id, code, resource, action, description FROM permission WHERE code = #{code}
+    </select>
+
+    <select id="findAll" resultMap="permissionResultMap">
+        SELECT id, code, resource, action, description FROM permission ORDER BY resource, action
+    </select>
+
+    <select id="findByRoleIds" resultMap="permissionResultMap">
+        <if test="roleIds != null and roleIds.size() > 0">
+            SELECT DISTINCT p.id, p.code, p.resource, p.action, p.description
+            FROM permission p
+            INNER JOIN role_permission rp ON p.id = rp.permission_id
+            WHERE rp.role_id IN
+            <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">
+                #{roleId}
+            </foreach>
+            ORDER BY p.resource, p.action
+        </if>
+    </select>
+
+    <select id="findPermissionCodesByUserId" resultType="string">
+        SELECT DISTINCT p.code
+        FROM permission p
+        INNER JOIN role_permission rp ON p.id = rp.permission_id
+        INNER JOIN user_role ur ON rp.role_id = ur.role_id
+        WHERE ur.user_id = #{userId}
+        ORDER BY p.code
+    </select>
+
+</mapper>

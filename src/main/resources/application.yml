@@ -1,0 +1,77 @@
+spring:
+  profiles:
+    active: dev
+  application:
+    name: agentforge-backend
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
+    serialization:
+      write-dates-as-timestamps: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  type-aliases-package: com.agentforge.user.entity,com.agentforge.agent.entity,com.agentforge.workflow.entity,com.agentforge.mcp.entity,com.agentforge.llm.entity,com.agentforge.run.entity
+  configuration:
+    map-underscore-to-camel-case: true
+    default-fetch-size: 100
+    default-statement-timeout: 30
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+
+agentforge:
+  jwt:
+    # 生产环境必须通过 JWT_SECRET 环境变量注入随机 256 位密钥，不设默认值以防 fail-open
+    # dev profile（application-dev.yml）中提供开发用默认值
+    secret: ${JWT_SECRET}
+    access-token-expiry-seconds: 7200
+    refresh-token-expiry-seconds: 604800
+  # CORS 允许的来源列表（逗号分隔），用于 httpOnly cookie 的 refresh token 传输
+  # 开发环境默认 localhost:3000，生产环境通过 CORS_ORIGINS 环境变量注入实际域名
+  # 示例：https://agentforge.example.com,https://admin.agentforge.example.com
+  cors:
+    origins: ${CORS_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
+  rate-limit:
+    enabled: true
+    default-capacity: 60
+    default-refill-seconds: 60
+    login-capacity: 5
+    login-refill-seconds: 60
+  crypto:
+    # AES-256 加密密钥，用于加密 LLM API Key 等敏感数据。
+    # 必须是至少 32 字符的 UTF-8 字符串（取前 32 字节作为 AES-256 密钥）。
+    # 生产环境必须通过 AES_KEY 环境变量注入随机密钥，不设默认值以防 fail-open。
+    # dev profile 中提供开发用默认值。
+    aes-key: ${AES_KEY}
+  # 节点执行器类型：mock（MockNodeRunner，不调用真实 LLM）| grpc（GrpcNodeRunner，调用 Python Agent）
+  # 默认 mock 保证测试可独立运行，生产环境用 grpc
+  node-runner:
+    type: mock
+  # gRPC 客户端配置（仅 node-runner.type=grpc 时生效）
+  grpc:
+    host: 127.0.0.1
+    port: 50051
+    deadline-ms: 60000
+    max-inbound-message-bytes: 16777216
+  # WebSocket 实时推送配置
+  ws:
+    # Redis List 缓存事件条数（断线重连补发用），超过后 trim 保留最近 N 条
+    event-cache-size: 1000
+    # 心跳间隔（秒），客户端每 30s 发送 heartbeat，服务端响应 heartbeat_ack
+    heartbeat-interval-seconds: 30
