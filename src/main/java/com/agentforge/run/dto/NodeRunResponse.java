@@ -32,6 +32,12 @@ public class NodeRunResponse {
     private String output;
 
     /**
+     * 节点输入上下文，含上游节点输出聚合 / 模板渲染结果。
+     * 对应 NodeRun.inputContext（JSONB），通过 JsonObjectMapTypeHandler 映射为 Map。
+     */
+    private Map<String, Object> inputContext;
+
+    /**
      * token 用量明细，如 {@code {"prompt_tokens":100,"completion_tokens":200,"total_tokens":300}}。
      */
     private Map<String, Object> tokensUsed;

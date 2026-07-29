@@ -505,8 +505,8 @@ public class WorkflowExecutorService {
      * @return 快照 Map
      */
     private Map<String, Object> buildWorkflowSnapshot(Workflow workflow,
-                                                        List<WorkflowNode> nodes,
-                                                        List<WorkflowEdge> edges) {
+                                                      List<WorkflowNode> nodes,
+                                                      List<WorkflowEdge> edges) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("workflow", objectMapper.convertValue(workflow, new TypeReference<Map<String, Object>>() {}));
         snapshot.put("nodes", objectMapper.convertValue(nodes, new TypeReference<List<Map<String, Object>>>() {}));
@@ -587,6 +587,12 @@ public class WorkflowExecutorService {
 
             @Override
             public void onStatusChanged(String nodeKey, String status) {
+                // 委托给带 inputContext 的重载（SUCCESS/FAILED 等无输入上下文的状态传 null）
+                onStatusChanged(nodeKey, status, null);
+            }
+
+            @Override
+            public void onStatusChanged(String nodeKey, String status, String inputContext) {
                 Long nodeRunId = nodeKeyToRunId.get(nodeKey);
                 if (nodeRunId == null) {
                     log.warn("未找到节点执行记录：runId={}, nodeKey={}", runId, nodeKey);
@@ -596,9 +602,10 @@ public class WorkflowExecutorService {
                 if ("RUNNING".equals(status)) {
                     nodeRunMapper.updateStartedAt(nodeRunId, "RUNNING");
                     log.debug("节点开始执行：runId={}, nodeKey={}", runId, nodeKey);
-                    // 发布 NODE_STARTED 事件
+                    // 发布 NODE_STARTED 事件（含节点输入上下文，供前端流式期间展示输入，与 NODE_FINISHED 的 input 保持一致）
                     Map<String, Object> payload = new LinkedHashMap<>();
                     payload.put("nodeRunId", nodeRunId);
+                    payload.put("input", inputContext);
                     eventPublisher.publishEvent(WebSocketEventType.NODE_STARTED, runId, nodeKey, payload);
                 }
             }
@@ -652,7 +659,7 @@ public class WorkflowExecutorService {
      * @param result        工作流执行结果
      */
     private void updateNodeRunResults(Long runId, Map<String, Long> nodeKeyToRunId,
-                                       WorkflowExecutionResult result) {
+                                      WorkflowExecutionResult result) {
         if (result.getNodeResults() == null) {
             return;
         }
@@ -681,6 +688,7 @@ public class WorkflowExecutorService {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("status", "SUCCESS");
                 payload.put("output", nodeResult.getOutput());
+                payload.put("input", nodeResult.getInputContext());
                 payload.put("tokensUsed", buildTokensUsedMap(nodeResult));
                 payload.put("durationMs", nodeResult.getDurationMs());
                 eventPublisher.publishEvent(WebSocketEventType.NODE_FINISHED, runId, nodeKey, payload);
@@ -691,6 +699,7 @@ public class WorkflowExecutorService {
                 // 发布 NODE_FAILED 事件
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("errorMsg", nodeResult.getErrorMsg());
+                payload.put("input", nodeResult.getInputContext());
                 eventPublisher.publishEvent(WebSocketEventType.NODE_FAILED, runId, nodeKey, payload);
             } else if ("SKIPPED".equals(status)) {
                 nodeRunMapper.updateStatus(nodeRunId, "SKIPPED");

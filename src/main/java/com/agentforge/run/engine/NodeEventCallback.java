@@ -39,6 +39,20 @@ public interface NodeEventCallback {
     void onStatusChanged(String nodeKey, String status);
 
     /**
+     * 状态变更回调（带节点输入上下文），节点进入 RUNNING 时用于发布 NODE_STARTED 事件。
+     *
+     * <p>默认实现忽略 {@code inputContext}，委托给 {@link #onStatusChanged(String, String)}，
+     * 因此不需要输入上下文的场景（如 {@link NoOpNodeEventCallback}、测试桩）无需实现此方法。
+     *
+     * @param nodeKey       节点标识
+     * @param status        新状态：PENDING / RUNNING / SUCCESS / FAILED / RETRYING 等
+     * @param inputContext  节点输入上下文（RUNNING 时为节点实际输入；其他状态可为 null）
+     */
+    default void onStatusChanged(String nodeKey, String status, String inputContext) {
+        onStatusChanged(nodeKey, status);
+    }
+
+    /**
      * 日志回调，记录执行过程中的信息日志。
      *
      * @param nodeKey 节点标识

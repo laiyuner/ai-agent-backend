@@ -100,6 +100,10 @@ public class GrpcNodeRunner implements NodeRunner {
         log.info("gRPC 调用节点执行：runId={}, nodeKey={}, agentId={}",
                 request.getRunId(), nodeKey, request.getAgentId());
 
+        // 通知节点开始执行（与 MockNodeRunner 行为对齐）
+        // 触发 WorkflowExecutorService.onStatusChanged("RUNNING", inputContext)，更新 started_at 并发布含 input 的 NODE_STARTED 事件
+        callback.onStatusChanged(nodeKey, "RUNNING", request.getInputContext());
+
         // 构建 gRPC 请求
         ExecuteNodeRequest grpcRequest = buildGrpcRequest(request);
 
@@ -259,9 +263,9 @@ public class GrpcNodeRunner implements NodeRunner {
      * @param startTime        开始时间戳
      */
     private void handleResponse(ExecuteNodeResponse response, String nodeKey,
-                                  NodeEventCallback callback, StringBuilder outputAccumulator,
-                                  List<Map<String, Object>> toolCalls,
-                                  CompletableFuture<NodeResult> future, long startTime) {
+                                NodeEventCallback callback, StringBuilder outputAccumulator,
+                                List<Map<String, Object>> toolCalls,
+                                CompletableFuture<NodeResult> future, long startTime) {
         switch (response.getPayloadCase()) {
             case CHUNK -> {
                 ChunkResult chunk = response.getChunk();
@@ -336,7 +340,7 @@ public class GrpcNodeRunner implements NodeRunner {
      * @param startTime 开始时间戳
      */
     private void handleError(Throwable throwable, String nodeKey,
-                               CompletableFuture<NodeResult> future, long startTime) {
+                             CompletableFuture<NodeResult> future, long startTime) {
         long durationMs = System.currentTimeMillis() - startTime;
         Status.Code code = GrpcExceptionClassifier.extractCode(throwable);
         boolean retryable = GrpcExceptionClassifier.isRetryable(code);

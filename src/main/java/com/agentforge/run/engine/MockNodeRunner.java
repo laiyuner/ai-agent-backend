@@ -101,6 +101,8 @@ public class MockNodeRunner implements NodeRunner {
     public CompletableFuture<NodeResult> execute(NodeExecutionRequest request, NodeEventCallback callback) {
         String nodeKey = request.getNodeKey();
         MockBehavior behavior = behaviors.getOrDefault(nodeKey, buildDefaultBehavior(nodeKey));
+        // 节点输入上下文由 Scheduler 在调用前设置到 request，此处取出随 NODE_STARTED 事件发布
+        final String inputContext = request.getInputContext();
 
         return CompletableFuture.supplyAsync(() -> {
             try {
@@ -109,7 +111,7 @@ public class MockNodeRunner implements NodeRunner {
                 Thread.currentThread().interrupt();
                 throw new RuntimeException("Mock execution interrupted", e);
             }
-            return doExecute(nodeKey, behavior, callback);
+            return doExecute(nodeKey, behavior, callback, inputContext);
         }, scheduler);
     }
 
@@ -135,13 +137,15 @@ public class MockNodeRunner implements NodeRunner {
     /**
      * 执行 Mock 逻辑（延迟后调用）。
      *
-     * @param nodeKey  节点标识
-     * @param behavior 行为配置
-     * @param callback 事件回调
+     * @param nodeKey       节点标识
+     * @param behavior      行为配置
+     * @param callback      事件回调
+     * @param inputContext  节点输入上下文，随 NODE_STARTED 事件发布
      * @return 执行结果
      */
-    private NodeResult doExecute(String nodeKey, MockBehavior behavior, NodeEventCallback callback) {
-        callback.onStatusChanged(nodeKey, "RUNNING");
+    private NodeResult doExecute(String nodeKey, MockBehavior behavior, NodeEventCallback callback,
+                                 String inputContext) {
+        callback.onStatusChanged(nodeKey, "RUNNING", inputContext);
 
         int attempt;
         synchronized (behavior) {

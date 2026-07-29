@@ -178,6 +178,7 @@ public class RunQueryService {
         response.setAgentId(nodeRun.getAgentId());
         response.setStatus(nodeRun.getStatus());
         response.setOutput(nodeRun.getOutput());
+        response.setInputContext(nodeRun.getInputContext());
         response.setTokensUsed(nodeRun.getTokensUsed());
         response.setToolCalls(nodeRun.getToolCalls());
         response.setRetryCount(nodeRun.getRetryCount());
