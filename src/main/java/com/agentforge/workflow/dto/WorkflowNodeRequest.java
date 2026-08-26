@@ -3,6 +3,8 @@ package com.agentforge.workflow.dto;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
+import java.util.Map;
+
 /**
  * 工作流节点请求 DTO（用于 Create/UpdateWorkflowRequest.nodes）。
  */
@@ -13,8 +15,21 @@ public class WorkflowNodeRequest {
     @NotBlank(message = "节点 key 不能为空")
     private String nodeKey;
 
+    /** 节点类型：START / END / AGENT / TOOL / CONDITION，默认 AGENT */
+    private String nodeType;
+
+    /** 节点显示名称（画布标签），可空，空时前端回退使用 nodeKey */
+    private String name;
+
     /** 关联的 Agent ID，可空（条件分支节点无需关联 Agent） */
     private Long agentId;
+
+    /**
+     * 节点级 Agent 配置覆盖，可空。
+     * 可覆盖键：systemPrompt / llmProvider / llmModel / llmParams / retryCount / timeoutMs / agentType。
+     * 执行时按「节点覆写 > Agent 全局配置」合并，为空时使用 Agent 全局配置。
+     */
+    private Map<String, Object> agentOverride;
 
     /** 上下文聚合策略：ALL / LATEST / CUSTOM，默认 ALL */
     private String inputStrategy;

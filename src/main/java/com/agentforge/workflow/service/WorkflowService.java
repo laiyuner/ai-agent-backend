@@ -369,6 +369,21 @@ public class WorkflowService {
 
     // ============ 私有方法 ============
 
+    /**
+     * 规范化节点类型：兼容大小写差异，非法/空值回退 AGENT，
+     * 避免落库触发 chk_workflow_node_type 约束失败导致整个保存事务回滚。
+     */
+    private String normalizeNodeType(String nodeType) {
+        if (nodeType == null || nodeType.isBlank()) {
+            return "AGENT";
+        }
+        String normalized = nodeType.trim().toUpperCase();
+        return switch (normalized) {
+            case "START", "END", "AGENT", "TOOL", "CONDITION" -> normalized;
+            default -> "AGENT";
+        };
+    }
+
     private Workflow findByIdOrThrow(Long id) {
         Workflow workflow = workflowMapper.findById(id);
         if (workflow == null) {
@@ -386,7 +401,10 @@ public class WorkflowService {
                     WorkflowNode node = new WorkflowNode();
                     node.setWorkflowId(workflowId);
                     node.setNodeKey(req.getNodeKey());
+                    node.setNodeType(normalizeNodeType(req.getNodeType()));
+                    node.setName(req.getName());
                     node.setAgentId(req.getAgentId());
+                    node.setAgentOverride(req.getAgentOverride());
                     node.setInputStrategy(req.getInputStrategy() != null ? req.getInputStrategy() : "ALL");
                     node.setInputTemplate(req.getInputTemplate());
                     node.setCondition(req.getCondition());
@@ -420,7 +438,10 @@ public class WorkflowService {
     private WorkflowNodeRequest toNodeRequest(WorkflowNode node) {
         WorkflowNodeRequest req = new WorkflowNodeRequest();
         req.setNodeKey(node.getNodeKey());
+        req.setNodeType(node.getNodeType());
+        req.setName(node.getName());
         req.setAgentId(node.getAgentId());
+        req.setAgentOverride(node.getAgentOverride());
         req.setInputStrategy(node.getInputStrategy());
         req.setInputTemplate(node.getInputTemplate());
         req.setCondition(node.getCondition());
@@ -481,7 +502,10 @@ public class WorkflowService {
         WorkflowNodeResponse response = new WorkflowNodeResponse();
         response.setId(node.getId());
         response.setNodeKey(node.getNodeKey());
+        response.setNodeType(node.getNodeType());
+        response.setName(node.getName());
         response.setAgentId(node.getAgentId());
+        response.setAgentOverride(node.getAgentOverride());
         response.setInputStrategy(node.getInputStrategy());
         response.setInputTemplate(node.getInputTemplate());
         response.setCondition(node.getCondition());

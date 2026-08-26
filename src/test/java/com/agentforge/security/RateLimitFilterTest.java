@@ -103,4 +103,41 @@ class RateLimitFilterTest {
         verify(chain, times(3)).doFilter(request, response);
         verify(response, never()).setStatus(429);
     }
+
+    @Test
+    void loopbackWithRealIpHeader_shouldRateLimitPerRealIp() throws Exception {
+        // 反向代理场景：remoteAddr 为回环，真实客户端 IP 在 X-Real-IP 头中
+        when(request.getRequestURI()).thenReturn("/api/v1/agents");
+        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
+
+        // 用户 A（X-Real-IP: 203.0.113.10）用完 2 次额度
+        when(request.getHeader("X-Real-IP")).thenReturn("203.0.113.10");
+        filter.doFilterInternal(request, response, chain);
+        filter.doFilterInternal(request, response, chain);
+
+        // 用户 B（不同 X-Real-IP）不应共享用户 A 的桶
+        when(request.getHeader("X-Real-IP")).thenReturn("203.0.113.11");
+        filter.doFilterInternal(request, response, chain);
+
+        verify(chain, times(3)).doFilter(request, response);
+        verify(response, never()).setStatus(429);
+    }
+
+    @Test
+    void directConnection_shouldIgnoreForgedRealIpHeader() throws Exception {
+        // 非回环直连（未经反向代理）时，每次请求换一个伪造的 X-Real-IP
+        // 仍应按真实 remoteAddr 共享同一个桶（否则轮换伪造头即可绕过限流）。
+        // lenient：正确实现下非回环分支根本不读该头。
+        lenient().when(request.getHeader("X-Real-IP"))
+                .thenReturn("1.2.3.4", "5.6.7.8", "9.9.9.9");
+        when(request.getRequestURI()).thenReturn("/api/v1/agents");
+        when(request.getRemoteAddr()).thenReturn("192.168.1.1");
+        stubWriter();
+
+        filter.doFilterInternal(request, response, chain);
+        filter.doFilterInternal(request, response, chain);
+        filter.doFilterInternal(request, response, chain);
+
+        verify(response).setStatus(429);
+    }
 }

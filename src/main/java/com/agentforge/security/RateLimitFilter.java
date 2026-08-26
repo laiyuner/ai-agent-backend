@@ -39,8 +39,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * <ul>
  *   <li>内存存储桶——单机限流，重启后清零。多实例部署需切换为分布式存储。</li>
  *   <li>桶数量随客户端 IP 增长而增长，未来可能需要 LRU 淘汰策略。</li>
- *   <li>X-Forwarded-For 目前未采纳——本地开发直接用 remoteAddr，
- *       生产环境需在反向代理（Nginx）正确配置后再考虑信任该 header。</li>
+ *   <li>客户端 IP 取 remoteAddr；仅当 remoteAddr 为回环地址（请求来自同机反向代理）时
+ *       才信任 Nginx 覆盖写入的 X-Real-IP。不用 X-Forwarded-For：其首位值可被客户端伪造，
+ *       轮换伪造 IP 即可绕过限流。</li>
  * </ul>
  */
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
@@ -84,7 +85,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        String clientId = request.getRemoteAddr();
+        String clientId = resolveClientIp(request);
         String key = clientId + ":" + uri;
 
         Bucket bucket;
@@ -104,6 +105,36 @@ public class RateLimitFilter extends OncePerRequestFilter {
             response.setCharacterEncoding("UTF-8");
             response.getWriter().write(RATE_LIMITED_RESPONSE_BODY);
         }
+    }
+
+    /**
+     * 解析限流用的客户端真实 IP。
+     *
+     * <p>反向代理部署时所有请求的 remoteAddr 都是 127.0.0.1，若直接使用会导致
+     * 全体用户共享限流桶（登录接口全局 5 次/分钟，互相挤兑出 429）。
+     *
+     * <p>仅当请求确实来自本机反向代理（remoteAddr 为回环地址）时，才信任
+     * Nginx 覆盖写入的 X-Real-IP 头（其值为 TCP 对端地址，客户端无法伪造）；
+     * 否则回退 remoteAddr，防止绕过代理直连时伪造头绕过限流。
+     */
+    private String resolveClientIp(HttpServletRequest request) {
+        String remoteAddr = request.getRemoteAddr();
+        if (isLoopback(remoteAddr)) {
+            String realIp = request.getHeader("X-Real-IP");
+            if (realIp != null && !realIp.isBlank()) {
+                return realIp.trim();
+            }
+        }
+        return remoteAddr;
+    }
+
+    /**
+     * 判断地址是否为本机回环地址（IPv4 / IPv6 缩写与全写形式）。
+     */
+    private boolean isLoopback(String addr) {
+        return "127.0.0.1".equals(addr)
+                || "::1".equals(addr)
+                || "0:0:0:0:0:0:0:1".equals(addr);
     }
 
     /**

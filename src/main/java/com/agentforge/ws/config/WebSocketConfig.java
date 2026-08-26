@@ -7,6 +7,7 @@ import com.agentforge.ws.handler.WorkflowWebSocketHandler;
 import com.agentforge.ws.redis.RedisMessageListener;
 import com.agentforge.ws.redis.WebSocketEventPublisher;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
@@ -15,6 +16,8 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
+
+import java.util.List;
 
 /**
  * WebSocket 配置类。
@@ -75,6 +78,11 @@ public class WebSocketConfig implements WebSocketConfigurer {
     private final RedisMessageListener redisMessageListener;
 
     /**
+     * WebSocket 握手允许的 Origin 白名单（复用 agentforge.cors.origins，与 REST CORS 同一份配置）。
+     */
+    private final List<String> allowedOrigins;
+
+    /**
      * 构造器注入。
      */
     public WebSocketConfig(JwtHandshakeInterceptor jwtHandshakeInterceptor,
@@ -82,13 +90,15 @@ public class WebSocketConfig implements WebSocketConfigurer {
                            WebSocketEventPublisher eventPublisher,
                            ObjectMapper objectMapper,
                            WorkflowRunMapper workflowRunMapper,
-                           RedisMessageListener redisMessageListener) {
+                           RedisMessageListener redisMessageListener,
+                           @Value("${agentforge.cors.origins:http://localhost:3000,http://127.0.0.1:3000}") String corsOrigins) {
         this.jwtHandshakeInterceptor = jwtHandshakeInterceptor;
         this.eventHandler = eventHandler;
         this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper;
         this.workflowRunMapper = workflowRunMapper;
         this.redisMessageListener = redisMessageListener;
+        this.allowedOrigins = List.of(corsOrigins.split(","));
     }
 
     /**
@@ -98,7 +108,8 @@ public class WebSocketConfig implements WebSocketConfigurer {
      * <ul>
      *   <li>端点：{@code /ws/v1/runs/{runId}}</li>
      *   <li>拦截器：JwtHandshakeInterceptor（握手鉴权）</li>
-     *   <li>跨域：允许所有源（生产环境建议限制具体域名）</li>
+     *   <li>跨域：复用 agentforge.cors.origins 白名单（生产环境通过 CORS_ORIGINS 环境变量注入实际域名，
+     *       未设置会导致非白名单来源的握手被 403 拒绝）</li>
      * </ul>
      *
      * @param registry WebSocket 处理器注册器
@@ -107,7 +118,7 @@ public class WebSocketConfig implements WebSocketConfigurer {
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(workflowWebSocketHandler(), WS_ENDPOINT)
                 .addInterceptors(jwtHandshakeInterceptor)
-                .setAllowedOrigins("*");
+                .setAllowedOrigins(allowedOrigins.toArray(new String[0]));
     }
 
     /**

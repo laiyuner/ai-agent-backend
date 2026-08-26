@@ -110,3 +110,104 @@ gRPC 代码生成依赖一条 extension 链：
 - `RunQueryService.java`：`toNodeRunResponse`（历史原样返回 Map）
 - `ContextManager.java`：`buildContext`（返回纯文本字符串）
 - `JsonObjectMapTypeHandler.java`：JSONB 单次序列化/反序列化（无二次转换）
+
+---
+
+## BUG-004：双节点工作流首个节点输入框始终显示 {}（WS 订阅竞态）
+
+- **日期**：2026-07-29
+- **功能**：工作流执行实时展示（WebSocket 事件订阅/补发）
+- **状态**：待前端修复（后端无需改动）
+
+### 问题描述
+
+两个节点的工作流运行时，第二个节点的输入框能正常显示，但第一个节点始终显示 `{}`。在 BUG-002 修复后出现：node 2 由 `{}` 变正常，node 1 仍是 `{}`。
+
+### 原因
+
+后端对两个节点一视同仁：`NODE_STARTED` 都带 `input`（node 1 = `workflowInput`，`@NotBlank` 非空；node 2 = 聚合上游输出）。问题在**事件投递时序**：
+
+- 前端 `POST /workflows/{id}/runs` 触发执行后，后端 `startRun` 立即 `@Async` 启动 `executeRun`。
+- 前端拿到 runId 后**才**连 `ws/v1/runs/{runId}`，存在固有竞态。
+- node 1 最先执行，其 `NODE_STARTED`（带 input）在 WS 订阅建立前就发出 -> 前端没收到 -> 输入框维持初始 `{}`。
+- node 2 在 node 1 跑完后才启动，此时 WS 已订阅 -> node 2 的 `NODE_STARTED` 被收到 -> 正常显示。
+- `WorkflowWebSocketHandler.afterConnectionEstablished` 连上后只发欢迎消息，**不自动补发**；补发仅在客户端显式 `replay` 时发生（`handleReplay`）。所以前端不主动 replay，node 1 的早期事件就丢了。
+- mock runner（100ms）时竞态尤其明显。
+
+### 解决方式
+
+后端无需改动（replay 机制已支持）。前端修复：
+
+1. 连上 WS（收到欢迎消息）后立即发 `{"type":"replay","runId":<runId>}`（`lastEventSeq` 省略/null -> 服务端 `getMissingEvents(runId, null)` 返回全部缓存事件），拿回订阅前发出的 node 1 等早期事件。
+2. **按 `eventSeq` 去重**：订阅成功到 replay 响应之间，部分事件既走 live 广播又走 replay 补发，不去重会导致 `OUTPUT_CHUNK` 重复（输出翻倍）。
+3. 记录 `lastSeq`，断线重连时用 `{"type":"replay","runId":<runId>,"lastEventSeq":<lastSeq>}` 做增量补发。
+
+### 相关文件
+
+- `WorkflowWebSocketHandler.java`：`afterConnectionEstablished`（连上后不自动补发）、`handleReplay`（显式 replay 补发）
+- `WebSocketEventPublisher.java`：`getMissingEvents`（`lastEventSeq=null` 返回全部缓存事件）、Redis List 事件缓存
+- `WebSocketClientMessage.java`：`type` / `runId` / `lastEventSeq` 字段
+- 关联：BUG-002（NODE_STARTED 补 input）、BUG-003（历史输入表示不一致）
+
+---
+
+## BUG-005：工作流保存后重新加载，画布节点类型与标签全部丢失，节点级 Agent 覆写配置不生效
+
+- **日期**：2026-08-23
+- **功能**：DAG 画布可视化编排（P06_WorkflowEditor）/ workflow_node 持久化
+- **状态**：后端已修复；前端待改（见 `前端修改指令_Gemini.md`）
+
+### 问题描述
+
+两个表现，同一根因链：
+
+1. 在 DAG 画布编排工作流并保存后，重新打开该工作流，所有节点在画布上退化成紫色的 agentNode、节点标签全部变成"算子节点"。START/END/TOOL/CONDITION 类型信息丢失。
+2. 右侧抽屉中 Agent 节点的"覆写 System Prompt / 超时阈值 / 重试次数"输入框：填写后保存"成功"，但刷新页面后内容清空，且运行工作流时覆写完全不生效（执行仍使用 Agent 全局配置）。
+
+### 原因
+
+前端保存的映射 `convertNodeToReq`（`web/src/stores/useAppStore.ts`）提交了 `nodeType/name/config` 及节点 `data` 中的覆写字段，但后端存在三处断点：
+
+1. **请求 DTO 不接收**：`WorkflowNodeRequest` 只有 `nodeKey/agentId/inputStrategy/inputTemplate/condition/positionX/positionY` 七个字段，前端多提交的 `nodeType/name` 及覆写字段是未知属性，被 Jackson（Spring Boot 默认 FAIL_ON_UNKNOWN_PROPERTIES=false）静默丢弃。
+2. **表结构无列**：`workflow_node` 表（V1.1.0）没有 `node_type`、`name` 列，节点类型与标签无处落库。
+3. **执行引擎不合并**：`WorkflowExecutorService.buildSingleRequest` 只从 `agent` 表加载配置，节点上即使有覆写也不参与构建 `NodeExecutionRequest`。
+
+加载方向同理：`WorkflowNodeResponse` 不返回 `nodeType/name`，前端 `mapWorkflowDtoToWorkflow`（`web/src/api/index.ts`）读不到 `n.nodeType` 走默认分支全部映射为 `agentNode`。
+
+注意：前端抽屉 UI（`P06_WorkflowEditor.vue`）和 Python 运行时（gRPC `AgentConfig` 全字段每次请求传入）本身都是完好的，断点只在中间的持久化与合并环节。
+
+### 解决方式
+
+后端（本次已实施，`mvn compile`/`test-compile` 通过，DagParserTest/WorkflowServiceTest/DagValidatorTest/SchedulerTest/ContextManagerTest 共 56 个单测通过无回归）：
+
+1. **V1.4.0 迁移**：`workflow_node` 增加 `node_type`（NOT NULL DEFAULT 'AGENT'，CHECK 约束五值枚举）、`name`、`agent_override`（JSONB）三列；存量数据按「有 condition 且无 agent_id -> CONDITION，否则 AGENT」回填。
+2. **实体/DTO 透传**：`WorkflowNode`、`WorkflowNodeRequest`、`WorkflowNodeResponse` 增加 `nodeType/name/agentOverride` 字段；`WorkflowNodeMapper.xml` 的 resultMap/SELECT/batchInsert 同步扩展（JSONB 用既有 `JsonObjectMapTypeHandler`）。
+3. **保存/克隆链路**：`WorkflowService.saveNodes` 落库新字段（`normalizeNodeType` 规范大小写、非法值回退 AGENT，避免 CHECK 约束失败回滚整个事务）；`toNodeRequest`/`toNodeResponse` 透传，克隆（全删全插走 saveNodes）自动保留。
+4. **执行合并**：`buildSingleRequest` 按「节点覆写 > Agent 全局配置」合并。覆写值为 null/空白/非正数时严格回退全局值；`llmParams` 按键合并（逐键覆盖，未覆盖键保留 Agent 原值）；覆写切换 `llmProvider` 时 API Key/Base URL 按覆写后的 Provider 加载。`agent_override` 为 NULL 的存量节点行为与历史完全一致。
+5. **快照兼容**：`workflow_run.workflow_snapshot` 经 Jackson `convertValue` 序列化/反序列化实体，新字段自动随快照往返，历史运行快照不受影响；新运行的快照忠实记录覆写后配置。
+
+前端（未实施，指令见 `前端修改指令_Gemini.md`）：保存映射补 `agentOverride` 提交、加载映射回填 `systemPromptOverride/timeoutSeconds/retries`。
+
+### agent_override JSON 结构约定
+
+```json
+{
+  "systemPrompt": "覆盖后的系统提示词",
+  "llmProvider":  "zhipu",
+  "llmModel":     "glm-4-flash",
+  "llmParams":    { "temperature": 0.2, "max_tokens": 4000 },
+  "retryCount":   1,
+  "timeoutMs":    30000,
+  "agentType":    "react"
+}
+```
+键均可省略，省略即回退 Agent 全局配置。
+
+### 相关文件
+
+- `V1.4.0__add_workflow_node_type_and_agent_override.sql`：新增迁移
+- `WorkflowNode.java` / `WorkflowNodeRequest.java` / `WorkflowNodeResponse.java`：新增字段
+- `WorkflowNodeMapper.xml`：resultMap/SELECT/INSERT 扩展
+- `WorkflowService.java`：`saveNodes`/`toNodeRequest`/`toNodeResponse`/`normalizeNodeType`
+- `WorkflowExecutorService.java`：`buildSingleRequest` 合并逻辑及 `overrideString`/`overrideInt`/`overrideLlmParams` 辅助方法
+- 关联前端：`useAppStore.ts`（`convertNodeToReq`）、`api/index.ts`（`mapWorkflowDtoToWorkflow`）、`P06_WorkflowEditor.vue`（抽屉 UI）

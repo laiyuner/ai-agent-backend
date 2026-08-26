@@ -10,3 +10,5 @@ logs/
 .env
 .env.local
 .DS_Store
+python/
+web/

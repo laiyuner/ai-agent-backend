@@ -3,6 +3,7 @@ package com.agentforge.workflow.dto;
 import lombok.Data;
 
 import java.time.OffsetDateTime;
+import java.util.Map;
 
 /**
  * 工作流节点响应 DTO。
@@ -16,8 +17,20 @@ public class WorkflowNodeResponse {
     /** 节点唯一标识 */
     private String nodeKey;
 
+    /** 节点类型：START / END / AGENT / TOOL / CONDITION */
+    private String nodeType;
+
+    /** 节点显示名称（画布标签） */
+    private String name;
+
     /** 关联的 Agent ID */
     private Long agentId;
+
+    /**
+     * 节点级 Agent 配置覆盖（JSONB）。
+     * 可覆盖键：systemPrompt / llmProvider / llmModel / llmParams / retryCount / timeoutMs / agentType。
+     */
+    private Map<String, Object> agentOverride;
 
     /** 上下文聚合策略：ALL / LATEST / CUSTOM */
     private String inputStrategy;

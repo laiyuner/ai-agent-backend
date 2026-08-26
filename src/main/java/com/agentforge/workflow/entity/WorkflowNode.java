@@ -3,6 +3,7 @@ package com.agentforge.workflow.entity;
 import lombok.Data;
 
 import java.time.OffsetDateTime;
+import java.util.Map;
 
 /**
  * 工作流节点实体。
@@ -37,10 +38,30 @@ public class WorkflowNode {
     private String nodeKey;
 
     /**
+     * 节点类型，对应数据库列 {@code node_type}，非空，默认 AGENT。
+     * CHECK 约束：取值为 START / END / AGENT / TOOL / CONDITION。
+     */
+    private String nodeType;
+
+    /**
+     * 节点显示名称，对应数据库列 {@code name}，可空。
+     * 前端画布节点标签；为空时前端回退使用 {@code nodeKey}。
+     */
+    private String name;
+
+    /**
      * 关联的 Agent ID，对应数据库列 {@code agent_id}，外键引用 agent.id。
      * 可为空（如条件分支节点不执行 LLM 调用）。
      */
     private Long agentId;
+
+    /**
+     * 节点级 Agent 配置覆盖，对应数据库列 {@code agent_override}（JSONB），可空。
+     * 可覆盖键：systemPrompt / llmProvider / llmModel / llmParams（Map，按键合并）/
+     * retryCount / timeoutMs / agentType。
+     * 执行时按「节点覆写 > Agent 全局配置」合并；为空时行为与历史一致。
+     */
+    private Map<String, Object> agentOverride;
 
     /**
      * 上下文聚合策略，对应数据库列 {@code input_strategy}，非空，默认 ALL。

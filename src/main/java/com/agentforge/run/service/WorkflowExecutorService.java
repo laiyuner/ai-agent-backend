@@ -404,6 +404,17 @@ public class WorkflowExecutorService {
     /**
      * 为单个节点构建完整的 NodeExecutionRequest。
      *
+     * <p>配置来源与合并优先级（高 -> 低）：
+     * <ol>
+     *   <li>节点级覆写 {@code workflow_node.agent_override}（JSONB，可空）</li>
+     *   <li>Agent 全局配置（{@code agent} 表）</li>
+     * </ol>
+     * 覆写值为 null / 空串 / 空白时严格回退全局值，不用空值覆盖有效配置。
+     * {@code llmParams} 为按键合并（覆写项逐键覆盖，未覆盖的键保留 Agent 原值）。
+     *
+     * <p>注意：若覆写切换了 {@code llmProvider}，API Key / Base URL 也按覆写后的
+     * Provider 加载（见步骤 2），保证密钥与供应商一致。
+     *
      * @param runId   工作流执行 ID
      * @param nodeKey 节点标识
      * @param node    节点配置
@@ -416,8 +427,25 @@ public class WorkflowExecutorService {
             throw new IllegalStateException("Agent 不存在：agentId=" + node.getAgentId());
         }
 
-        // 2. 加载 LLM Provider 配置（解密 API Key）
-        LlmProviderConfig providerConfig = llmProviderConfigMapper.findByProvider(agent.getLlmProvider());
+        // 1.1 应用节点级覆写（优先级：节点覆写 > Agent 全局配置）
+        Map<String, Object> override = node.getAgentOverride();
+        String systemPrompt = overrideString(override, "systemPrompt", agent.getSystemPrompt());
+        String llmProvider = overrideString(override, "llmProvider", agent.getLlmProvider());
+        String llmModel = overrideString(override, "llmModel", agent.getLlmModel());
+        int retryCount = overrideInt(override, "retryCount",
+                agent.getRetryCount() != null ? agent.getRetryCount() : 3);
+        int timeoutMs = overrideInt(override, "timeoutMs",
+                agent.getTimeoutMs() != null ? agent.getTimeoutMs() : 60000);
+        String agentType = overrideString(override, "agentType", "react");
+
+        Map<String, Object> llmParams = new LinkedHashMap<>();
+        if (agent.getLlmParams() != null) {
+            llmParams.putAll(agent.getLlmParams());
+        }
+        overrideLlmParams(override, llmParams);
+
+        // 2. 加载 LLM Provider 配置（解密 API Key，按覆写后的 Provider 加载）
+        LlmProviderConfig providerConfig = llmProviderConfigMapper.findByProvider(llmProvider);
         String apiKey = null;
         String baseUrl = null;
         if (providerConfig != null) {
@@ -429,7 +457,7 @@ public class WorkflowExecutorService {
             baseUrl = providerConfig.getBaseUrl();
         }
 
-        // 3. 加载 MCP 服务器配置
+        // 3. 加载 MCP 服务器配置（工具集仍来自 Agent 绑定，节点覆写不支持工具集）
         List<Map<String, Object>> mcpServers = loadMcpServers(agent.getId());
 
         // 4. 构建请求
@@ -437,17 +465,59 @@ public class WorkflowExecutorService {
                 .runId(runId)
                 .nodeKey(nodeKey)
                 .agentId(agent.getId())
-                .systemPrompt(agent.getSystemPrompt())
-                .llmProvider(agent.getLlmProvider())
-                .llmModel(agent.getLlmModel())
-                .llmParams(agent.getLlmParams())
-                .retryCount(agent.getRetryCount() != null ? agent.getRetryCount() : 3)
-                .timeoutMs(agent.getTimeoutMs() != null ? agent.getTimeoutMs() : 60000)
+                .systemPrompt(systemPrompt)
+                .llmProvider(llmProvider)
+                .llmModel(llmModel)
+                .llmParams(llmParams)
+                .retryCount(retryCount)
+                .timeoutMs(timeoutMs)
                 .apiKey(apiKey)
                 .baseUrl(baseUrl)
-                .agentType("react")  // 默认 ReAct 模式，后续可从 Agent 配置扩展
+                .agentType(agentType)
                 .mcpServers(mcpServers)
                 .build();
+    }
+
+    /**
+     * 从节点覆写中取字符串值：值为 null / 非字符串 / 空白时回退默认值。
+     */
+    private String overrideString(Map<String, Object> override, String key, String fallback) {
+        if (override == null) {
+            return fallback;
+        }
+        Object value = override.get(key);
+        if (value instanceof String s && !s.isBlank()) {
+            return s;
+        }
+        return fallback;
+    }
+
+    /**
+     * 从节点覆写中取整数值：值为 null / 非数值 / 非正数时回退默认值。
+     */
+    private int overrideInt(Map<String, Object> override, String key, int fallback) {
+        if (override == null) {
+            return fallback;
+        }
+        Object value = override.get(key);
+        if (value instanceof Number number && number.intValue() > 0) {
+            return number.intValue();
+        }
+        return fallback;
+    }
+
+    /**
+     * 按键合并覆写的 LLM 参数：覆写项逐键覆盖目标 Map，未覆盖的键保留原值。
+     */
+    @SuppressWarnings("unchecked")
+    private void overrideLlmParams(Map<String, Object> override, Map<String, Object> llmParams) {
+        if (override == null) {
+            return;
+        }
+        Object value = override.get("llmParams");
+        if (value instanceof Map<?, ?> params) {
+            llmParams.putAll((Map<String, Object>) params);
+        }
     }
 
     /**
