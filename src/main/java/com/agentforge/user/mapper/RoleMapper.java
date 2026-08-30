@@ -36,6 +36,16 @@ public interface RoleMapper {
     List<Role> findAll();
 
     /**
+     * 查询全部角色并聚合每个角色已分配的用户数量（LEFT JOIN user_role 计数）。
+     *
+     * <p>用于前端角色管理页展示"几名成员在使用"；userCount 为非持久化字段，
+     * 未分配用户的角色计数为 0（LEFT JOIN 保证角色不丢失）。
+     *
+     * @return 角色实体列表（含 userCount）
+     */
+    List<Role> findAllWithUserCount();
+
+    /**
      * 查询指定用户关联的所有角色，用于登录后构建用户权限上下文。
      *
      * @param userId 用户主键 ID

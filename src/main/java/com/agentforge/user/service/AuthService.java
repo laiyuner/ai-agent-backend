@@ -144,7 +144,11 @@ public class AuthService {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
         user.setRoles(roleMapper.findByUserId(userId));
-        return UserInfoResponse.from(user);
+        UserInfoResponse response = UserInfoResponse.from(user);
+        // 填充权限码列表：前端以 /auth/me 返回的 permissions 作为
+        // 导航/路由/按钮显隐的唯一权限事实来源，页面刷新后不依赖角色推断
+        response.setPermissions(permissionMapper.findPermissionCodesByUserId(userId));
+        return response;
     }
 
     @Transactional

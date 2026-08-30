@@ -29,8 +29,27 @@ public class UserInfoResponse {
     /** 账号状态（如 ACTIVE / DISABLED 等） */
     private String status;
 
+    /**
+     * 是否必须重置密码（账号状态为 PASSWORD_RESET 时为 true）。
+     *
+     * <p>与 {@code LoginResponse.mustResetPassword} 语义一致：前端在页面刷新后
+     * 通过 {@code GET /api/v1/auth/me} 恢复会话时，据此判断是否需要重新弹出
+     * 强制改密弹窗，防止用户通过刷新页面绕过首次登录强制改密。
+     */
+    private boolean mustResetPassword;
+
     /** 用户被授予的角色名称列表 */
     private List<String> roles;
+
+    /**
+     * 当前用户被授予的权限标识列表（如 "agent:read"、"workflow:execute"）。
+     *
+     * <p>与 {@code LoginResponse.permissions} 语义一致：前端以该列表作为
+     * 导航菜单、路由守卫、按钮级显隐的唯一权限事实来源（single source of truth）。
+     * 登录响应与 /auth/me 均返回此字段，保证页面刷新（会话恢复）后
+     * 前端权限状态不丢失。
+     */
+    private List<String> permissions;
 
     /**
      * 静态工厂方法，将 {@link UserAccount} 实体转换为响应 DTO。
@@ -47,6 +66,8 @@ public class UserInfoResponse {
         response.email = user.getEmail();
         response.displayName = user.getDisplayName();
         response.status = user.getStatus();
+        // 与 LoginResponse.mustResetPassword 同源：状态为 PASSWORD_RESET 时前端需强制改密
+        response.mustResetPassword = "PASSWORD_RESET".equals(user.getStatus());
         if (user.getRoles() != null) {
             response.roles = user.getRoles().stream()
                     .map(r -> r.getName())

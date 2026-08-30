@@ -471,6 +471,8 @@ public class WorkflowService {
         response.setStatus(workflow.getStatus());
         response.setVersion(workflow.getVersion());
         response.setOwnerId(workflow.getOwnerId());
+        // 创建人显示名称：由 Mapper LEFT JOIN user_account 填充，供前端展示"创建人"
+        response.setCreatorName(workflow.getOwnerName());
         response.setIsPublic(workflow.getIsPublic());
         response.setCreatedAt(workflow.getCreatedAt());
         response.setUpdatedAt(workflow.getUpdatedAt());

@@ -32,4 +32,12 @@ public class Role {
 
     /** 创建时间，对应数据库列 {@code created_at}，非空，由数据库默认值填充 */
     private OffsetDateTime createdAt;
+
+    /**
+     * 该角色当前分配的用户数量（非持久化字段）。
+     *
+     * <p>仅由 {@code RoleMapper.findAllWithUserCount()} 聚合查询填充，
+     * 用于前端角色管理页展示"几名成员在使用"；普通单表查询时为 null。
+     */
+    private Long userCount;
 }

@@ -48,7 +48,10 @@
     <select id="findByWorkflowRunId" resultMap="nodeRunResultMap">
         SELECT <include refid="baseColumns"/>
         FROM node_run WHERE workflow_run_id = #{workflowRunId}
-        ORDER BY created_at ASC
+        <!-- 按真实开始执行时间排序（started_at 在节点开跑时才写入）；
+             未执行节点（PENDING/SKIPPED，started_at 为 NULL）沉底，created_at 兜底平局，
+             保证列表顺序 = 实际执行顺序，而非画布保存顺序 -->
+        ORDER BY started_at ASC NULLS LAST, created_at ASC
     </select>
 
     <update id="updateStatus">

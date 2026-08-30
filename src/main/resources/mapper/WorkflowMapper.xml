@@ -10,6 +10,8 @@
         <result property="status" column="status"/>
         <result property="version" column="version"/>
         <result property="ownerId" column="owner_id"/>
+        <!-- 所有者显示名称：由 LEFT JOIN user_account 的查询填充（COALESCE(display_name, username)） -->
+        <result property="ownerName" column="owner_name"/>
         <result property="isPublic" column="is_public"/>
         <result property="createdAt" column="created_at"/>
         <result property="updatedAt" column="updated_at"/>
@@ -18,16 +20,22 @@
     </resultMap>
 
     <select id="findById" resultMap="workflowResultMap">
-        SELECT id, name, description, status, version, owner_id, is_public, created_at, updated_at
-        FROM workflow WHERE id = #{id}
+        SELECT w.id, w.name, w.description, w.status, w.version, w.owner_id, w.is_public,
+               w.created_at, w.updated_at,
+               COALESCE(u.display_name, u.username) AS owner_name
+        FROM workflow w
+        LEFT JOIN user_account u ON u.id = w.owner_id
+        WHERE w.id = #{id}
     </select>
 
     <select id="findByPage" resultMap="workflowResultMap">
         SELECT w.id, w.name, w.description, w.status, w.version, w.owner_id, w.is_public,
                w.created_at, w.updated_at,
                (SELECT COUNT(*) FROM workflow_node wn WHERE wn.workflow_id = w.id) AS node_count,
-               (SELECT COUNT(*) FROM workflow_edge we WHERE we.workflow_id = w.id) AS edge_count
+               (SELECT COUNT(*) FROM workflow_edge we WHERE we.workflow_id = w.id) AS edge_count,
+               COALESCE(u.display_name, u.username) AS owner_name
         FROM workflow w
+        LEFT JOIN user_account u ON u.id = w.owner_id
         <where>
             <if test="!isAdmin">
                 (w.owner_id = #{ownerId} OR w.is_public = TRUE)

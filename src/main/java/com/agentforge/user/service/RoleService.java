@@ -38,12 +38,12 @@ public class RoleService {
     }
 
     /**
-     * 查询全部角色，用于前端角色列表展示。
+     * 查询全部角色（含每个角色已分配的用户数量），用于前端角色列表展示。
      *
-     * @return 角色实体列表（按创建时间排序）
+     * @return 角色实体列表（按创建时间排序，userCount 为分配用户数）
      */
     public List<Role> listRoles() {
-        return roleMapper.findAll();
+        return roleMapper.findAllWithUserCount();
     }
 
     /**

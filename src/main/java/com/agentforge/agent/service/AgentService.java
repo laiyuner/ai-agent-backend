@@ -407,6 +407,8 @@ public class AgentService {
         response.setRetryBackoffMs(agent.getRetryBackoffMs());
         response.setTimeoutMs(agent.getTimeoutMs());
         response.setOwnerId(agent.getOwnerId());
+        // 所有者显示名称：由 Mapper LEFT JOIN user_account 填充，供前端展示"创建人"
+        response.setOwnerName(agent.getOwnerName());
         response.setIsPublic(agent.getIsPublic());
         response.setCreatedAt(agent.getCreatedAt());
         response.setUpdatedAt(agent.getUpdatedAt());

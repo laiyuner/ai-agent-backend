@@ -16,30 +16,39 @@
         <result property="retryBackoffMs" column="retry_backoff_ms"/>
         <result property="timeoutMs" column="timeout_ms"/>
         <result property="ownerId" column="owner_id"/>
+        <!-- 所有者显示名称：由 LEFT JOIN user_account 的查询填充（COALESCE(display_name, username)） -->
+        <result property="ownerName" column="owner_name"/>
         <result property="isPublic" column="is_public"/>
         <result property="createdAt" column="created_at"/>
         <result property="updatedAt" column="updated_at"/>
     </resultMap>
 
     <select id="findById" resultMap="agentResultMap">
-        SELECT id, name, description, system_prompt, llm_provider, llm_model, llm_params,
-               retry_count, retry_backoff_ms, timeout_ms, owner_id, is_public, created_at, updated_at
-        FROM agent WHERE id = #{id}
+        SELECT a.id, a.name, a.description, a.system_prompt, a.llm_provider, a.llm_model, a.llm_params,
+               a.retry_count, a.retry_backoff_ms, a.timeout_ms, a.owner_id, a.is_public,
+               a.created_at, a.updated_at,
+               COALESCE(u.display_name, u.username) AS owner_name
+        FROM agent a
+        LEFT JOIN user_account u ON u.id = a.owner_id
+        WHERE a.id = #{id}
     </select>
 
     <select id="findByPage" resultMap="agentResultMap">
-        SELECT id, name, description, system_prompt, llm_provider, llm_model, llm_params,
-               retry_count, retry_backoff_ms, timeout_ms, owner_id, is_public, created_at, updated_at
-        FROM agent
+        SELECT a.id, a.name, a.description, a.system_prompt, a.llm_provider, a.llm_model, a.llm_params,
+               a.retry_count, a.retry_backoff_ms, a.timeout_ms, a.owner_id, a.is_public,
+               a.created_at, a.updated_at,
+               COALESCE(u.display_name, u.username) AS owner_name
+        FROM agent a
+        LEFT JOIN user_account u ON u.id = a.owner_id
         <where>
             <if test="!isAdmin">
-                (owner_id = #{ownerId} OR is_public = TRUE)
+                (a.owner_id = #{ownerId} OR a.is_public = TRUE)
             </if>
             <if test="keyword != null and keyword != ''">
-                AND name LIKE CONCAT('%', #{keyword}, '%')
+                AND a.name LIKE CONCAT('%', #{keyword}, '%')
             </if>
         </where>
-        ORDER BY created_at DESC
+        ORDER BY a.created_at DESC
         LIMIT #{size} OFFSET #{offset}
     </select>
 

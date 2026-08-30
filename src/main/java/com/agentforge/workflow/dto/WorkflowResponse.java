@@ -29,6 +29,14 @@ public class WorkflowResponse {
     /** 所有者用户 ID */
     private Long ownerId;
 
+    /**
+     * 创建人显示名称（COALESCE(display_name, username)）。
+     *
+     * <p>由 Mapper LEFT JOIN user_account 填充，用于前端监控大屏、
+     * 工作流列表展示"创建人"，避免前端只能拿到 ownerId 数字。
+     */
+    private String creatorName;
+
     /** 是否公开 */
     private Boolean isPublic;
 

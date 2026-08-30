@@ -47,6 +47,14 @@ public class AgentResponse {
     /** 所有者用户 ID */
     private Long ownerId;
 
+    /**
+     * 所有者显示名称（COALESCE(display_name, username)）。
+     *
+     * <p>由 Mapper LEFT JOIN user_account 填充，用于前端列表页
+     * 展示"创建人"，避免前端只能拿到 ownerId 数字。
+     */
+    private String ownerName;
+
     /** 是否公开 */
     private Boolean isPublic;
 

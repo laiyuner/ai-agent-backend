@@ -11,6 +11,11 @@
         <result property="createdAt" column="created_at"/>
     </resultMap>
 
+    <!-- 带用户计数的角色结果映射：user_count 由聚合查询填充，未分配时为 0 -->
+    <resultMap id="roleWithUserCountResultMap" type="com.agentforge.user.entity.Role" extends="roleResultMap">
+        <result property="userCount" column="user_count"/>
+    </resultMap>
+
     <select id="findById" resultMap="roleResultMap">
         SELECT id, name, description, is_builtin, created_at FROM role WHERE id = #{id}
     </select>
@@ -21,6 +26,16 @@
 
     <select id="findAll" resultMap="roleResultMap">
         SELECT id, name, description, is_builtin, created_at FROM role ORDER BY id
+    </select>
+
+    <!-- 聚合每个角色的用户数：LEFT JOIN 保证未被分配的角色也出现在结果中 -->
+    <select id="findAllWithUserCount" resultMap="roleWithUserCountResultMap">
+        SELECT r.id, r.name, r.description, r.is_builtin, r.created_at,
+               COUNT(ur.user_id) AS user_count
+        FROM role r
+        LEFT JOIN user_role ur ON ur.role_id = r.id
+        GROUP BY r.id, r.name, r.description, r.is_builtin, r.created_at
+        ORDER BY r.id
     </select>
 
     <select id="findByUserId" resultMap="roleResultMap">

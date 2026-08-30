@@ -52,6 +52,15 @@ public class Workflow {
     private Long ownerId;
 
     /**
+     * 所有者显示名称（非持久化字段）。
+     *
+     * <p>仅由 Mapper 查询 LEFT JOIN user_account 时填充
+     * （COALESCE(display_name, username)），用于列表页/监控大屏展示"创建人"；
+     * 未 JOIN 的查询场景为 null。
+     */
+    private String ownerName;
+
+    /**
      * 是否公开，对应数据库列 {@code is_public}，非空，默认 FALSE。
      * TRUE 时对所有用户可见可用。
      */
