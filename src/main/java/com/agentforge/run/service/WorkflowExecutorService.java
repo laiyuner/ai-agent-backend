@@ -5,6 +5,7 @@ import com.agentforge.agent.entity.AgentMcp;
 import com.agentforge.agent.mapper.AgentMapper;
 import com.agentforge.agent.mapper.AgentMcpMapper;
 import com.agentforge.common.BusinessException;
+import com.agentforge.run.grpc.GrpcNodeRunner;
 import com.agentforge.common.CryptoUtil;
 import com.agentforge.common.ErrorCode;
 import com.agentforge.llm.entity.LlmProviderConfig;
@@ -445,6 +446,9 @@ public class WorkflowExecutorService {
         overrideLlmParams(override, llmParams);
 
         // 2. 加载 LLM Provider 配置（解密 API Key，按覆写后的 Provider 加载）
+        // 密钥来源约定：API Key 只存数据库（llm_provider_config 表），生产环境 Java 与 Python
+        // 部署在不同目录、无法共享 .env，因此不存在环境变量兜底——缺失时直接快速失败，
+        // 避免请求打到 Python Runtime 后才以模糊错误结束（仅 grpc 真实执行模式拦截，mock 模式放行）
         LlmProviderConfig providerConfig = llmProviderConfigMapper.findByProvider(llmProvider);
         String apiKey = null;
         String baseUrl = null;
@@ -455,6 +459,38 @@ public class WorkflowExecutorService {
                 log.warn("Agent {} 的 LLM API Key 解密失败：{}", agent.getId(), e.getMessage());
             }
             baseUrl = providerConfig.getBaseUrl();
+        }
+
+        // 2.0（路线 B：配置显式化，无运行时默认值解析）
+        // 三项下发值均只来自数据库，Java 执行引擎不做任何目录默认值填充：
+        //   - api_key / base_url：来自 llm_provider_config 表（baseUrl 在保存密钥时由
+        //     LlmProviderService 按目录默认值落库，见 update() 的种子逻辑）
+        //   - model：节点覆写 > agent.llm_model（建 Agent 时 @NotBlank 强制必填）
+        // Python Runtime 同样无本地兜底（三项缺一即报错），因此任一项为空即为配置错误。
+
+        // 2.1 快速失败（fail-fast）：grpc 真实执行模式下 Key / baseUrl / model 任一缺失，
+        // 直接抛出带明确指引的错误，整个 run 标记 FAILED 并经 WebSocket 通知前端。
+        // 注：isBlank 覆盖了"配置行存在但字段为空"的脏数据场景
+        if (nodeRunner instanceof GrpcNodeRunner) {
+            if (apiKey == null || apiKey.isBlank()) {
+                throw new IllegalStateException(String.format(
+                        "节点 %s 引用的 Agent「%s」使用的 LLM 供应商「%s」未配置有效的 API Key，"
+                                + "请在【LLM 供应商管理】页面为该供应商配置密钥后重试"
+                                + "（密钥仅支持数据库存储，无环境变量兜底）",
+                        nodeKey, agent.getName(), llmProvider));
+            }
+            if (baseUrl == null || baseUrl.isBlank()) {
+                throw new IllegalStateException(String.format(
+                        "节点 %s 引用的 Agent「%s」使用的 LLM 供应商「%s」未配置 Base URL，"
+                                + "请在【LLM 供应商管理】页面配置后重试",
+                        nodeKey, agent.getName(), llmProvider));
+            }
+            if (llmModel == null || llmModel.isBlank()) {
+                throw new IllegalStateException(String.format(
+                        "节点 %s 引用的 Agent「%s」未配置 LLM 模型，"
+                                + "请在【Agent 管理】中为该 Agent 选择模型后重试",
+                        nodeKey, agent.getName()));
+            }
         }
 
         // 3. 加载 MCP 服务器配置（工具集仍来自 Agent 绑定，节点覆写不支持工具集）

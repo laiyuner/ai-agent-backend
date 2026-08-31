@@ -1,5 +1,6 @@
 package com.agentforge.agent.dto;
 
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import lombok.Data;
 
@@ -27,10 +28,12 @@ public class UpdateAgentRequest {
     /** 系统提示词 */
     private String systemPrompt;
 
-    /** LLM 供应商标识 */
+    /** LLM 供应商标识（提交时不可为空白；null 表示不更新） */
+    @NotBlank(message = "LLM 供应商标识不能为空")
     private String llmProvider;
 
-    /** LLM 模型名 */
+    /** LLM 模型名（提交时不可为空白；null 表示不更新。路线 B：模型为必填显式配置） */
+    @NotBlank(message = "LLM 模型名不能为空")
     private String llmModel;
 
     /** LLM 调用参数 */

@@ -17,6 +17,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -64,12 +65,37 @@ public class LlmProviderService {
     /**
      * 查询全部供应商配置列表，返回脱敏视图。
      *
-     * @return 供应商配置响应列表（不含原始 API Key），按 provider 字母序排列
+     * <p>以 {@link LlmProviderCatalog} 内置目录为基底合并数据库配置：
+     * <ul>
+     *   <li>目录中的每个供应商必然出现一条记录（保证前端 LLM 供应商页和
+     *       Agent 配置抽屉的可选列表非空，即使数据库从未配置过任何 Key）</li>
+     *   <li>数据库有记录时覆盖目录的 baseUrl/enabled 等运行属性，并标记 keySource=DATABASE</li>
+     *   <li>数据库无记录时 keySource=NONE，前端展示"未配置密钥"状态</li>
+     * </ul>
+     *
+     * <p>另：数据库中存在、但不在目录内的供应商记录也会追加返回（防止目录收缩时
+     * 已配置的数据在页面上"消失"导致无法管理），但其执行会因 Python Runtime 不支持而失败。
+     *
+     * @return 供应商配置响应列表（不含原始 API Key），目录部分按内置展示序排列
      */
     public List<LlmProviderResponse> list() {
-        return llmProviderConfigMapper.findAll().stream()
-                .map(this::toResponse)
-                .collect(Collectors.toList());
+        Map<String, LlmProviderConfig> dbConfigs = llmProviderConfigMapper.findAll().stream()
+                .collect(Collectors.toMap(LlmProviderConfig::getProvider, c -> c, (a, b) -> a));
+
+        List<LlmProviderResponse> result = new ArrayList<>();
+        for (LlmProviderCatalog.CatalogEntry entry : LlmProviderCatalog.all()) {
+            LlmProviderConfig dbConfig = dbConfigs.get(entry.provider());
+            if (dbConfig != null) {
+                result.add(toResponse(dbConfig, entry));
+                dbConfigs.remove(entry.provider());
+            } else {
+                // 目录基底占位：数据库未配置，keySource=NONE
+                result.add(toCatalogOnlyResponse(entry));
+            }
+        }
+        // 数据库中存在但不在目录内的历史记录，追加返回以便页面可管理
+        dbConfigs.values().forEach(c -> result.add(toResponse(c, null)));
+        return result;
     }
 
     /**
@@ -109,6 +135,14 @@ public class LlmProviderService {
             // baseUrl 非空时更新（空字符串会清空）
             if (request.getBaseUrl() != null) {
                 updateConfig.setBaseUrl(request.getBaseUrl());
+            } else {
+                // 路线 B（配置显式化）：baseUrl 未提交且库中现值为空时，把目录默认值落库。
+                // 执行引擎不做运行时默认值解析，因此默认 Base URL 必须在保存时持久化进数据库
+                LlmProviderConfig existing = llmProviderConfigMapper.findByProvider(normalizedProvider);
+                if (existing != null && (existing.getBaseUrl() == null || existing.getBaseUrl().isBlank())) {
+                    LlmProviderCatalog.find(normalizedProvider)
+                            .ifPresent(entry -> updateConfig.setBaseUrl(entry.baseUrl()));
+                }
             }
 
             // enabled 非空时更新
@@ -129,7 +163,15 @@ public class LlmProviderService {
             LlmProviderConfig newConfig = new LlmProviderConfig();
             newConfig.setProvider(normalizedProvider);
             newConfig.setApiKeyEncrypted(cryptoUtil.encrypt(request.getApiKey()));
-            newConfig.setBaseUrl(request.getBaseUrl());
+
+            // 路线 B：新建时未自定义 baseUrl 则落库目录默认值（执行引擎只读库、无运行时兜底）
+            String baseUrl = request.getBaseUrl();
+            if (baseUrl == null || baseUrl.isBlank()) {
+                baseUrl = LlmProviderCatalog.find(normalizedProvider)
+                        .map(LlmProviderCatalog.CatalogEntry::baseUrl)
+                        .orElse(null);
+            }
+            newConfig.setBaseUrl(baseUrl);
             newConfig.setEnabled(request.getEnabled() != null ? request.getEnabled() : true);
 
             llmProviderConfigMapper.insert(newConfig);
@@ -277,16 +319,53 @@ public class LlmProviderService {
     }
 
     /**
-     * 将实体转换为脱敏响应 DTO。
+     * 将实体转换为脱敏响应 DTO（目录信息缺失时的降级版本，目录字段为空）。
      */
     private LlmProviderResponse toResponse(LlmProviderConfig config) {
+        return toResponse(config, null);
+    }
+
+    /**
+     * 将实体 + 目录条目合并为脱敏响应 DTO。
+     *
+     * @param config 数据库配置实体（提供 baseUrl/enabled/hasApiKey/时间戳）
+     * @param entry  目录条目（提供 displayName/defaultModel/supportedModels），可为 null
+     */
+    private LlmProviderResponse toResponse(LlmProviderConfig config, LlmProviderCatalog.CatalogEntry entry) {
         LlmProviderResponse response = new LlmProviderResponse();
         response.setProvider(config.getProvider());
+        if (entry != null) {
+            response.setDisplayName(entry.displayName());
+            response.setDefaultModel(entry.defaultModel());
+            response.setSupportedModels(entry.supportedModels());
+        }
         response.setBaseUrl(config.getBaseUrl());
         response.setEnabled(config.getEnabled());
-        response.setHasApiKey(config.getApiKeyEncrypted() != null && config.getApiKeyEncrypted().length > 0);
+        boolean hasKey = config.getApiKeyEncrypted() != null && config.getApiKeyEncrypted().length > 0;
+        response.setHasApiKey(hasKey);
+        // Key 唯一来源是数据库；hasKey=false 时前端展示"未配置"
+        response.setKeySource(hasKey ? "DATABASE" : "NONE");
         response.setCreatedAt(config.getCreatedAt());
         response.setUpdatedAt(config.getUpdatedAt());
+        return response;
+    }
+
+    /**
+     * 构建目录基底的占位响应（数据库无记录的供应商）。
+     *
+     * @param entry 目录条目
+     * @return keySource=NONE 的占位响应，运行属性取目录默认值
+     */
+    private LlmProviderResponse toCatalogOnlyResponse(LlmProviderCatalog.CatalogEntry entry) {
+        LlmProviderResponse response = new LlmProviderResponse();
+        response.setProvider(entry.provider());
+        response.setDisplayName(entry.displayName());
+        response.setBaseUrl(entry.baseUrl());
+        response.setDefaultModel(entry.defaultModel());
+        response.setSupportedModels(entry.supportedModels());
+        response.setEnabled(true);
+        response.setHasApiKey(false);
+        response.setKeySource("NONE");
         return response;
     }
 }

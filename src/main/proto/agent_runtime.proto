@@ -52,7 +52,8 @@ message AgentConfig {
     int32 timeout_ms = 6;
     // LLM API Key（由 Java 侧从 llm_provider_config 表解密后传入，不记录日志）
     string api_key = 7;
-    // LLM API Base URL（为空时 Python 侧使用 provider 默认值）
+    // LLM API Base URL（必填：Java 侧按「数据库自定义值 > 供应商目录默认值」解析后下发；
+    // Python 侧无本地兜底，缺失即报错）
     string base_url = 8;
     // Agent 执行模式：react（ReAct 提示词模式）/ openai_functions（OpenAI Functions 模式）
     // 默认 react
