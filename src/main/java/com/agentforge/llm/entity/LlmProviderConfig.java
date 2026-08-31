@@ -67,6 +67,13 @@ public class LlmProviderConfig {
      */
     private List<String> supportedModels;
 
+    /**
+     * 是否为免密钥供应商，对应数据库列 {@code keyless}，非空，默认 FALSE。
+     * TRUE 时（如 Ollama 本地服务）允许 {@code apiKeyEncrypted} 为空——
+     * 执行引擎以占位符（"keyless"）下发 gRPC，Python 端无感知。
+     */
+    private Boolean keyless;
+
     /** 是否启用，对应数据库列 {@code enabled}，非空，默认 TRUE */
     private Boolean enabled;
 

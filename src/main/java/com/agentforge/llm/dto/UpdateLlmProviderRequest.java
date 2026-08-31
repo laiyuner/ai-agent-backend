@@ -37,6 +37,12 @@ public class UpdateLlmProviderRequest {
     /** 可选模型列表（前端模型下拉用），为 null 时不更新 */
     private List<String> supportedModels;
 
+    /**
+     * 是否为免密钥供应商（如 Ollama 本地服务），为 null 时不更新。
+     * TRUE 时 apiKey 允许为空（执行时由 Java 引擎以占位符下发）。
+     */
+    private Boolean keyless;
+
     /** 是否启用，为 null 时不更新 */
     private Boolean enabled;
 }

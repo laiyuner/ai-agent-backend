@@ -47,12 +47,6 @@ import java.util.stream.Collectors;
 @Service
 public class LlmProviderService {
 
-    /** 智谱 GLM API 默认基础 URL */
-    private static final String ZHIPU_DEFAULT_BASE_URL = "https://open.bigmodel.cn/api/paas/v4";
-
-    /** 智谱 GLM 默认测试模型 */
-    private static final String ZHIPU_TEST_MODEL = "glm-4-flash";
-
     /** 连接测试超时时间（秒） */
     private static final int CONNECTION_TEST_TIMEOUT_SECONDS = 15;
 
@@ -151,16 +145,24 @@ public class LlmProviderService {
                 updateConfig.setEnabled(request.getEnabled());
             }
 
+            // 免密钥标志（V1.9.0）：非空时更新（如把 ollama 切回需要密钥的网关）
+            if (request.getKeyless() != null) {
+                updateConfig.setKeyless(request.getKeyless());
+            }
+
             llmProviderConfigMapper.update(updateConfig);
-            log.info("更新 LLM 供应商配置：provider={}, updateApiKey={}, updateBaseUrl={}, updateMeta={}, updateEnabled={}",
+            log.info("更新 LLM 供应商配置：provider={}, updateApiKey={}, updateBaseUrl={}, updateMeta={}, updateKeyless={}, updateEnabled={}",
                     normalizedProvider, request.getApiKey() != null, request.getBaseUrl() != null,
-                    request.getDisplayName() != null || request.getSupportedModels() != null, request.getEnabled());
+                    request.getDisplayName() != null || request.getSupportedModels() != null,
+                    request.getKeyless(), request.getEnabled());
         } else {
-            // 新建配置（自定义供应商）：apiKey 与 baseUrl 均必填
-            // （V1.8.0 目录全入库，代码不再提供任何默认值；执行引擎只读库）
-            if (request.getApiKey() == null || request.getApiKey().isBlank()) {
+            // 新建配置（自定义供应商）：baseUrl 必填；apiKey 必填除非 keyless（V1.9.0）
+            //（V1.8.0 目录全入库，代码不再提供任何默认值；执行引擎只读库）
+            boolean keyless = Boolean.TRUE.equals(request.getKeyless());
+            if (!keyless && (request.getApiKey() == null || request.getApiKey().isBlank())) {
                 throw new BusinessException(ErrorCode.PARAM_MISSING,
-                        "新建供应商配置 " + normalizedProvider + " 必须提供 apiKey");
+                        "新建供应商配置 " + normalizedProvider + " 必须提供 apiKey"
+                                + "（本地免密钥服务可设置 keyless=true 豁免）");
             }
             if (request.getBaseUrl() == null || request.getBaseUrl().isBlank()) {
                 throw new BusinessException(ErrorCode.PARAM_MISSING,
@@ -170,11 +172,15 @@ public class LlmProviderService {
 
             LlmProviderConfig newConfig = new LlmProviderConfig();
             newConfig.setProvider(normalizedProvider);
-            newConfig.setApiKeyEncrypted(cryptoUtil.encrypt(request.getApiKey()));
+            // keyless 供应商（如 Ollama）允许不配密钥
+            if (request.getApiKey() != null && !request.getApiKey().isBlank()) {
+                newConfig.setApiKeyEncrypted(cryptoUtil.encrypt(request.getApiKey()));
+            }
             newConfig.setBaseUrl(request.getBaseUrl());
             newConfig.setDisplayName(request.getDisplayName());
             newConfig.setDefaultModel(request.getDefaultModel());
             newConfig.setSupportedModels(request.getSupportedModels() != null ? request.getSupportedModels() : List.of());
+            newConfig.setKeyless(keyless);
             newConfig.setEnabled(request.getEnabled() != null ? request.getEnabled() : true);
 
             llmProviderConfigMapper.insert(newConfig);
@@ -241,17 +247,36 @@ public class LlmProviderService {
             return LlmConnectionTestResult.failure("供应商 " + provider + " 当前已禁用", 0L);
         }
 
-        // 解密 API Key
-        String apiKey;
-        try {
-            apiKey = cryptoUtil.decrypt(config.getApiKeyEncrypted());
-        } catch (BusinessException e) {
-            return LlmConnectionTestResult.failure("API Key 解密失败：" + e.getMessage(), 0L);
+        // V1.9.0：测试协议通用化——全部供应商按 OpenAI 兼容接口探测
+        //（智谱/DeepSeek/千问/混元/Ollama 均提供 OpenAI 兼容端点，无需按 provider 特判）
+        boolean keyless = Boolean.TRUE.equals(config.getKeyless());
+
+        // 解密 API Key（未配置且非 keyless 时直接返回失败）
+        String apiKey = null;
+        if (config.getApiKeyEncrypted() != null && config.getApiKeyEncrypted().length > 0) {
+            try {
+                apiKey = cryptoUtil.decrypt(config.getApiKeyEncrypted());
+            } catch (BusinessException e) {
+                return LlmConnectionTestResult.failure("API Key 解密失败：" + e.getMessage(), 0L);
+            }
+        } else if (!keyless) {
+            return LlmConnectionTestResult.failure(
+                    "供应商 " + provider + " 尚未配置 API Key，请先在页面保存密钥后再测试", 0L);
+        }
+
+        if (config.getBaseUrl() == null || config.getBaseUrl().isBlank()) {
+            return LlmConnectionTestResult.failure(
+                    "供应商 " + provider + " 未配置 Base URL，无法发起测试", 0L);
+        }
+
+        if (config.getDefaultModel() == null || config.getDefaultModel().isBlank()) {
+            return LlmConnectionTestResult.failure(
+                    "供应商 " + provider + " 未配置默认模型，无法构造测试请求（请编辑供应商补齐）", 0L);
         }
 
         long startTime = System.currentTimeMillis();
         try {
-            String response = doTestConnection(provider, config.getBaseUrl(), apiKey);
+            String response = doTestConnection(config, apiKey);
             long elapsed = System.currentTimeMillis() - startTime;
             return LlmConnectionTestResult.success(response, elapsed);
         } catch (Exception e) {
@@ -281,70 +306,58 @@ public class LlmProviderService {
     // ============ 私有方法 ============
 
     /**
-     * 执行实际的 LLM API 调用。
+     * 执行实际的 LLM API 调用（V1.9.0 通用化）。
      *
-     * <p>根据 provider 选择对应的 API 端点和请求格式：
-     * <ul>
-     *   <li>zhipu：调用智谱 GLM chat/completions 接口</li>
-     *   <li>其他：返回 "暂不支持" 错误</li>
-     * </ul>
-     */
-    private String doTestConnection(String provider, String baseUrl, String apiKey) throws Exception {
-        if ("zhipu".equalsIgnoreCase(provider)) {
-            return testZhipuConnection(baseUrl, apiKey);
-        }
-        throw new BusinessException(ErrorCode.LLM_CONNECTION_ERROR,
-                "暂不支持 " + provider + " 的连接测试，当前仅支持 zhipu");
-    }
-
-    /**
-     * 测试智谱 GLM API 连接。
+     * <p>全部供应商按标准 OpenAI 兼容协议探测：POST {baseUrl}/chat/completions，
+     * 使用该供应商数据库配置的默认模型构造最小请求，验证 URL 可达、凭证有效
+     * （keyless 供应商跳过凭证校验）和模型可用性。
      *
-     * <p>调用 chat/completions 接口，发送最小请求验证 API Key 有效性。
+     * @param config 供应商配置（baseUrl / defaultModel 来自数据库，测试前已校验非空）
+     * @param apiKey 解密后的明文 Key；keyless 供应商未配置密钥时为 null（不发 Authorization 头）
      */
-    private String testZhipuConnection(String baseUrl, String apiKey) throws Exception {
-        String url = (baseUrl != null && !baseUrl.isBlank())
-                ? baseUrl.replaceAll("/$", "") + "/chat/completions"
-                : ZHIPU_DEFAULT_BASE_URL + "/chat/completions";
+    private String doTestConnection(LlmProviderConfig config, String apiKey) throws Exception {
+        String url = config.getBaseUrl().replaceAll("/$", "") + "/chat/completions";
 
         // 最小请求体：发送 "hi"，max_tokens=1，只验证连接和凭证
         String requestBody = String.format(
                 "{\"model\":\"%s\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":1}",
-                ZHIPU_TEST_MODEL);
+                config.getDefaultModel());
+
+        HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                .timeout(Duration.ofSeconds(CONNECTION_TEST_TIMEOUT_SECONDS));
+
+        // 免密钥供应商（如 Ollama）未配置 Key 时不携带 Authorization 头
+        if (apiKey != null && !apiKey.isBlank()) {
+            requestBuilder.header("Authorization", "Bearer " + apiKey);
+        }
 
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(CONNECTION_TEST_TIMEOUT_SECONDS))
                 .build();
 
-        HttpRequest httpRequest = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + apiKey)
-                .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                .timeout(Duration.ofSeconds(CONNECTION_TEST_TIMEOUT_SECONDS))
-                .build();
-
-        HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = httpClient.send(requestBuilder.build(),
+                HttpResponse.BodyHandlers.ofString());
 
         if (response.statusCode() == 200) {
-            // 解析响应中的 content 字段
-            String body = response.body();
-            // 简单提取模型返回内容，避免引入完整 JSON 解析依赖
-            return extractContentFromZhipuResponse(body);
+            return extractContentFromResponse(response.body());
         } else {
             throw new BusinessException(ErrorCode.LLM_CONNECTION_ERROR,
-                    "智谱 API 返回 HTTP " + response.statusCode() + "：" + response.body());
+                    "供应商 " + config.getProvider() + " API 返回 HTTP " + response.statusCode()
+                            + "：" + response.body());
         }
     }
 
     /**
-     * 从智谱 API 响应中提取 content 字段值。
+     * 从 OpenAI 兼容 API 响应中提取 content 字段值。
      *
-     * <p>智谱响应格式示例：
+     * <p>OpenAI 兼容响应格式示例：
      * <pre>{"choices":[{"message":{"content":"你好"}}],...}</pre>
      * 这里用简单字符串解析避免引入 JSON 解析依赖。
      */
-    private String extractContentFromZhipuResponse(String body) {
+    private String extractContentFromResponse(String body) {
         int contentIdx = body.indexOf("\"content\"");
         if (contentIdx < 0) {
             return "连接成功（响应未包含 content 字段）";
@@ -372,8 +385,9 @@ public class LlmProviderService {
         response.setEnabled(config.getEnabled());
         boolean hasKey = config.getApiKeyEncrypted() != null && config.getApiKeyEncrypted().length > 0;
         response.setHasApiKey(hasKey);
-        // Key 唯一来源是数据库；hasKey=false 时前端展示"未配置"
+        // Key 唯一来源是数据库；hasKey=false 时前端展示"未配置"（keyless 供应商除外）
         response.setKeySource(hasKey ? "DATABASE" : "NONE");
+        response.setKeyless(Boolean.TRUE.equals(config.getKeyless()));
         response.setCreatedAt(config.getCreatedAt());
         response.setUpdatedAt(config.getUpdatedAt());
         return response;

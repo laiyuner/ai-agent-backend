@@ -41,10 +41,16 @@ public class LlmProviderResponse {
     /**
      * API Key 来源标识：
      * DATABASE=数据库已配置（唯一受支持的来源）；
-     * NONE=未配置（执行该供应商的节点会被引擎拒绝，需先在 LLM 供应商页配置）。
+     * NONE=未配置（keyless=TRUE 的本地服务除外，其余执行会被引擎拒绝，需先在 LLM 供应商页配置）。
      * 注意：生产架构约定 Key 只存数据库，不再有 env 兜底。
      */
     private String keySource;
+
+    /**
+     * 是否为免密钥供应商（如 Ollama 本地服务）。
+     * TRUE 时 hasApiKey=false 不代表不可用——执行无需密钥（Java 引擎占位符下发）。
+     */
+    private Boolean keyless;
 
     /** 创建时间（数据库行创建时间；种子行为迁移执行时间） */
     private java.time.OffsetDateTime createdAt;

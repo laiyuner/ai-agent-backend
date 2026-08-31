@@ -13,6 +13,8 @@
         <result property="defaultModel" column="default_model"/>
         <result property="supportedModels" column="supported_models"
                 typeHandler="com.agentforge.common.JsonStringListTypeHandler"/>
+        <!-- 免密钥标志（V1.9.0）：TRUE 时允许密钥为空（如 Ollama 本地服务） -->
+        <result property="keyless" column="keyless"/>
         <result property="enabled" column="enabled"/>
         <result property="createdAt" column="created_at"/>
         <result property="updatedAt" column="updated_at"/>
@@ -20,19 +22,19 @@
 
     <select id="findById" resultMap="llmProviderConfigResultMap">
         SELECT id, provider, api_key_encrypted, base_url, display_name, default_model, supported_models,
-               enabled, created_at, updated_at
+               keyless, enabled, created_at, updated_at
         FROM llm_provider_config WHERE id = #{id}
     </select>
 
     <select id="findByProvider" resultMap="llmProviderConfigResultMap">
         SELECT id, provider, api_key_encrypted, base_url, display_name, default_model, supported_models,
-               enabled, created_at, updated_at
+               keyless, enabled, created_at, updated_at
         FROM llm_provider_config WHERE provider = #{provider}
     </select>
 
     <select id="findAll" resultMap="llmProviderConfigResultMap">
         SELECT id, provider, api_key_encrypted, base_url, display_name, default_model, supported_models,
-               enabled, created_at, updated_at
+               keyless, enabled, created_at, updated_at
         FROM llm_provider_config
         ORDER BY id ASC
     </select>
@@ -40,11 +42,11 @@
     <insert id="insert" parameterType="com.agentforge.llm.entity.LlmProviderConfig"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO llm_provider_config (provider, api_key_encrypted, base_url,
-                                         display_name, default_model, supported_models, enabled)
+                                         display_name, default_model, supported_models, keyless, enabled)
         VALUES (#{provider}, #{apiKeyEncrypted}, #{baseUrl},
                 #{displayName}, #{defaultModel},
                 #{supportedModels, typeHandler=com.agentforge.common.JsonStringListTypeHandler},
-                #{enabled})
+                #{keyless}, #{enabled})
     </insert>
 
     <update id="update" parameterType="com.agentforge.llm.entity.LlmProviderConfig">
@@ -56,6 +58,7 @@
             <if test="defaultModel != null">default_model = #{defaultModel},</if>
             <if test="supportedModels != null">supported_models =
                 #{supportedModels, typeHandler=com.agentforge.common.JsonStringListTypeHandler},</if>
+            <if test="keyless != null">keyless = #{keyless},</if>
             <if test="enabled != null">enabled = #{enabled},</if>
         </set>
         WHERE provider = #{provider}

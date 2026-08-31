@@ -1,5 +1,6 @@
 package com.agentforge.llm.service;
 
+import com.agentforge.agent.mapper.AgentMapper;
 import com.agentforge.common.BusinessException;
 import com.agentforge.common.CryptoUtil;
 import com.agentforge.common.ErrorCode;
@@ -47,6 +48,9 @@ class LlmProviderServiceTest {
     @Mock
     private LlmProviderConfigMapper llmProviderConfigMapper;
 
+    @Mock
+    private  AgentMapper agentMapper;
+
     private CryptoUtil cryptoUtil;
 
     private LlmProviderService llmProviderService;
@@ -54,7 +58,7 @@ class LlmProviderServiceTest {
     @BeforeEach
     void setUp() {
         cryptoUtil = new CryptoUtil(TEST_KEY);
-        llmProviderService = new LlmProviderService(llmProviderConfigMapper, cryptoUtil);
+        llmProviderService = new LlmProviderService(llmProviderConfigMapper,agentMapper, cryptoUtil);
     }
 
     // ============ list() 测试 ============

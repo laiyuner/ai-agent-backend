@@ -463,14 +463,20 @@ public class WorkflowExecutorService {
 
         // 2.0（路线 B：配置显式化，无运行时默认值解析）
         // 三项下发值均只来自数据库，Java 执行引擎不做任何目录默认值填充：
-        //   - api_key / base_url：来自 llm_provider_config 表（baseUrl 在保存密钥时由
-        //     LlmProviderService 按目录默认值落库，见 update() 的种子逻辑）
+        //   - api_key / base_url：来自 llm_provider_config 表（种子行已带 baseUrl，保存密钥时加密落库）
         //   - model：节点覆写 > agent.llm_model（建 Agent 时 @NotBlank 强制必填）
         // Python Runtime 同样无本地兜底（三项缺一即报错），因此任一项为空即为配置错误。
+        // 例外（V1.9.0 keyless）：免密钥供应商（如 Ollama 本地服务，keyless=TRUE）允许密钥为空，
+        // 此时以占位符 "keyless" 下发——OpenAI 兼容协议要求 api_key 非空，Ollama 忽略该值；
+        // Python 端无感知，保持三项必填零知识不变。
 
-        // 2.1 快速失败（fail-fast）：grpc 真实执行模式下 Key / baseUrl / model 任一缺失，
+        // 2.1 快速失败（fail-fast）：grpc 真实执行模式下 Key（非 keyless）/ baseUrl / model 任一缺失，
         // 直接抛出带明确指引的错误，整个 run 标记 FAILED 并经 WebSocket 通知前端。
         // 注：isBlank 覆盖了"配置行存在但字段为空"的脏数据场景
+        boolean keyless = providerConfig != null && Boolean.TRUE.equals(providerConfig.getKeyless());
+        if (keyless && (apiKey == null || apiKey.isBlank())) {
+            apiKey = "keyless";
+        }
         if (nodeRunner instanceof GrpcNodeRunner) {
             if (apiKey == null || apiKey.isBlank()) {
                 throw new IllegalStateException(String.format(
