@@ -59,4 +59,19 @@ public interface LlmProviderConfigMapper {
      * @return 存在返回 true，否则返回 false
      */
     boolean existsByProvider(@Param("provider") String provider);
+
+    /**
+     * 根据供应商标识删除配置记录。
+     *
+     * <p>删除语义：
+     * <ul>
+     *   <li>内置供应商（zhipu 等）：删除后回到"未配置"状态，列表仍展示（目录基底），keySource 变为 NONE</li>
+     *   <li>自定义供应商：删除后从列表完全消失</li>
+     * </ul>
+     * 调用前必须校验无 Agent 引用（见 AgentMapper.countByLlmProvider），防止执行链断裂。
+     *
+     * @param provider 供应商标识
+     * @return 受影响行数（成功为 1，记录不存在为 0）
+     */
+    int deleteByProvider(@Param("provider") String provider);
 }

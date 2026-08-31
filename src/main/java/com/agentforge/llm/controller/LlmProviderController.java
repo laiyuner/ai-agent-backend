@@ -79,4 +79,20 @@ public class LlmProviderController {
     public ApiResponse<LlmConnectionTestResult> testConnection(@PathVariable String provider) {
         return ApiResponse.success(llmProviderService.testConnection(provider));
     }
+
+    /**
+     * 删除供应商配置，需要 llm_provider:update 权限。
+     *
+     * <p>删除语义：内置供应商删除后回到"未配置"状态（列表仍展示）；
+     * 自定义供应商删除后从列表消失。若有 Agent 引用该供应商则拒绝删除。
+     *
+     * @param provider 供应商标识
+     * @return 成功响应（无数据体）
+     */
+    @DeleteMapping("/{provider}")
+    @PreAuthorize("@permissionChecker.check('llm_provider:update')")
+    public ApiResponse<Void> delete(@PathVariable String provider) {
+        llmProviderService.delete(provider);
+        return ApiResponse.success(null);
+    }
 }

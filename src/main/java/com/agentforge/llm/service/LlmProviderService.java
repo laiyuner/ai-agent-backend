@@ -8,6 +8,7 @@ import com.agentforge.llm.dto.LlmProviderResponse;
 import com.agentforge.llm.dto.UpdateLlmProviderRequest;
 import com.agentforge.llm.entity.LlmProviderConfig;
 import com.agentforge.llm.mapper.LlmProviderConfigMapper;
+import com.agentforge.agent.mapper.AgentMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,26 +18,27 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * LLM 供应商配置服务，提供配置查询、更新、连接测试和密钥解密能力。
+ * LLM 供应商配置服务，提供配置查询、更新、删除、连接测试和密钥解密能力。
  *
  * <p>核心职责：
  * <ul>
- *   <li>{@link #list()}：返回所有供应商配置（脱敏，不暴露原始 API Key）</li>
+ *   <li>{@link #list()}：返回所有供应商配置（脱敏，不暴露原始 API Key）。
+ *       V1.8.0 起供应商目录整体入库（代码内置目录已移除），纯查库</li>
  *   <li>{@link #update(String, UpdateLlmProviderRequest)}：更新或创建供应商配置（upsert），
- *       API Key 通过 {@link CryptoUtil} 加密后存储</li>
+ *       API Key 通过 {@link CryptoUtil} 加密后存储，支持更新展示元数据</li>
+ *   <li>{@link #delete(String)}：删除供应商配置行（含 Agent 引用检查）</li>
  *   <li>{@link #testConnection(String)}：用 Java HttpClient 调用 LLM API 验证连接和凭证有效性</li>
- *   <li>{@link #getDecryptedApiKey(String)}：解密返回明文 API Key，供 Phase 3/4 的 Python Runtime 调用</li>
+ *   <li>{@link #getDecryptedApiKey(String)}：解密返回明文 API Key，供执行引擎下发给 Python Runtime</li>
  * </ul>
  *
  * <p>安全说明：
  * <ul>
- *   <li>API Key 加密存储在 {@code llm_provider_config.api_key_encrypted}（BYTEA）</li>
+ *   <li>API Key 加密存储在 {@code llm_provider_config.api_key_encrypted}（BYTEA，
+ *       未配置时为 null——种子行初始状态）</li>
  *   <li>接口返回时只暴露 {@code hasApiKey} 布尔值，绝不返回明文或密文</li>
  *   <li>连接测试时在内存中临时解密，不持久化明文</li>
  * </ul>
@@ -55,47 +57,37 @@ public class LlmProviderService {
     private static final int CONNECTION_TEST_TIMEOUT_SECONDS = 15;
 
     private final LlmProviderConfigMapper llmProviderConfigMapper;
+    private final AgentMapper agentMapper;
     private final CryptoUtil cryptoUtil;
 
-    public LlmProviderService(LlmProviderConfigMapper llmProviderConfigMapper, CryptoUtil cryptoUtil) {
+    public LlmProviderService(LlmProviderConfigMapper llmProviderConfigMapper,
+                              AgentMapper agentMapper,
+                              CryptoUtil cryptoUtil) {
         this.llmProviderConfigMapper = llmProviderConfigMapper;
+        this.agentMapper = agentMapper;
         this.cryptoUtil = cryptoUtil;
     }
 
     /**
      * 查询全部供应商配置列表，返回脱敏视图。
      *
-     * <p>以 {@link LlmProviderCatalog} 内置目录为基底合并数据库配置：
+     * <p>V1.8.0 起供应商目录整体入库（代码内置目录已移除），本方法纯查库：
+     * 每个供应商（内置种子行 + 自定义行）就是 {@code llm_provider_config} 的一行，
+     * 按 id 升序返回（种子三家居前，自定义供应商在后）。
+     *
+     * <p>响应语义：
      * <ul>
-     *   <li>目录中的每个供应商必然出现一条记录（保证前端 LLM 供应商页和
-     *       Agent 配置抽屉的可选列表非空，即使数据库从未配置过任何 Key）</li>
-     *   <li>数据库有记录时覆盖目录的 baseUrl/enabled 等运行属性，并标记 keySource=DATABASE</li>
-     *   <li>数据库无记录时 keySource=NONE，前端展示"未配置密钥"状态</li>
+     *   <li>{@code hasApiKey=true / keySource=DATABASE}：已配置密钥（加密存储），可执行</li>
+     *   <li>{@code hasApiKey=false / keySource=NONE}：未配置密钥（种子行初始状态），
+     *       引用该供应商的节点执行时会被引擎 fail-fast</li>
      * </ul>
      *
-     * <p>另：数据库中存在、但不在目录内的供应商记录也会追加返回（防止目录收缩时
-     * 已配置的数据在页面上"消失"导致无法管理），但其执行会因 Python Runtime 不支持而失败。
-     *
-     * @return 供应商配置响应列表（不含原始 API Key），目录部分按内置展示序排列
+     * @return 供应商配置响应列表（不含原始 API Key）
      */
     public List<LlmProviderResponse> list() {
-        Map<String, LlmProviderConfig> dbConfigs = llmProviderConfigMapper.findAll().stream()
-                .collect(Collectors.toMap(LlmProviderConfig::getProvider, c -> c, (a, b) -> a));
-
-        List<LlmProviderResponse> result = new ArrayList<>();
-        for (LlmProviderCatalog.CatalogEntry entry : LlmProviderCatalog.all()) {
-            LlmProviderConfig dbConfig = dbConfigs.get(entry.provider());
-            if (dbConfig != null) {
-                result.add(toResponse(dbConfig, entry));
-                dbConfigs.remove(entry.provider());
-            } else {
-                // 目录基底占位：数据库未配置，keySource=NONE
-                result.add(toCatalogOnlyResponse(entry));
-            }
-        }
-        // 数据库中存在但不在目录内的历史记录，追加返回以便页面可管理
-        dbConfigs.values().forEach(c -> result.add(toResponse(c, null)));
-        return result;
+        return llmProviderConfigMapper.findAll().stream()
+                .map(this::toResponse)
+                .collect(Collectors.toList());
     }
 
     /**
@@ -120,6 +112,12 @@ public class LlmProviderService {
         if (normalizedProvider.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_MISSING, "provider 不能为空");
         }
+        // provider 会进入 URL 路径和 agent.llm_provider 外键式引用，限定安全字符集
+        // （小写字母/数字/连字符，如 qwen / hunyuan / my-gateway），防注入与路由歧义
+        if (!normalizedProvider.matches("[a-z0-9-]+")) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID,
+                    "provider 标识只能包含小写字母、数字和连字符：" + normalizedProvider);
+        }
 
         boolean exists = llmProviderConfigMapper.existsByProvider(normalizedProvider);
 
@@ -135,14 +133,17 @@ public class LlmProviderService {
             // baseUrl 非空时更新（空字符串会清空）
             if (request.getBaseUrl() != null) {
                 updateConfig.setBaseUrl(request.getBaseUrl());
-            } else {
-                // 路线 B（配置显式化）：baseUrl 未提交且库中现值为空时，把目录默认值落库。
-                // 执行引擎不做运行时默认值解析，因此默认 Base URL 必须在保存时持久化进数据库
-                LlmProviderConfig existing = llmProviderConfigMapper.findByProvider(normalizedProvider);
-                if (existing != null && (existing.getBaseUrl() == null || existing.getBaseUrl().isBlank())) {
-                    LlmProviderCatalog.find(normalizedProvider)
-                            .ifPresent(entry -> updateConfig.setBaseUrl(entry.baseUrl()));
-                }
+            }
+
+            // 展示元数据（V1.8.0 目录入库）：非 null 时更新
+            if (request.getDisplayName() != null) {
+                updateConfig.setDisplayName(request.getDisplayName());
+            }
+            if (request.getDefaultModel() != null) {
+                updateConfig.setDefaultModel(request.getDefaultModel());
+            }
+            if (request.getSupportedModels() != null) {
+                updateConfig.setSupportedModels(request.getSupportedModels());
             }
 
             // enabled 非空时更新
@@ -151,27 +152,29 @@ public class LlmProviderService {
             }
 
             llmProviderConfigMapper.update(updateConfig);
-            log.info("更新 LLM 供应商配置：provider={}, updateApiKey={}, updateBaseUrl={}, updateEnabled={}",
-                    normalizedProvider, request.getApiKey() != null, request.getBaseUrl() != null, request.getEnabled());
+            log.info("更新 LLM 供应商配置：provider={}, updateApiKey={}, updateBaseUrl={}, updateMeta={}, updateEnabled={}",
+                    normalizedProvider, request.getApiKey() != null, request.getBaseUrl() != null,
+                    request.getDisplayName() != null || request.getSupportedModels() != null, request.getEnabled());
         } else {
-            // 新建配置：必须提供 apiKey
+            // 新建配置（自定义供应商）：apiKey 与 baseUrl 均必填
+            // （V1.8.0 目录全入库，代码不再提供任何默认值；执行引擎只读库）
             if (request.getApiKey() == null || request.getApiKey().isBlank()) {
                 throw new BusinessException(ErrorCode.PARAM_MISSING,
                         "新建供应商配置 " + normalizedProvider + " 必须提供 apiKey");
+            }
+            if (request.getBaseUrl() == null || request.getBaseUrl().isBlank()) {
+                throw new BusinessException(ErrorCode.PARAM_MISSING,
+                        "新建供应商配置 " + normalizedProvider + " 必须提供 baseUrl"
+                                + "（目录已全入库，无代码默认值可回退）");
             }
 
             LlmProviderConfig newConfig = new LlmProviderConfig();
             newConfig.setProvider(normalizedProvider);
             newConfig.setApiKeyEncrypted(cryptoUtil.encrypt(request.getApiKey()));
-
-            // 路线 B：新建时未自定义 baseUrl 则落库目录默认值（执行引擎只读库、无运行时兜底）
-            String baseUrl = request.getBaseUrl();
-            if (baseUrl == null || baseUrl.isBlank()) {
-                baseUrl = LlmProviderCatalog.find(normalizedProvider)
-                        .map(LlmProviderCatalog.CatalogEntry::baseUrl)
-                        .orElse(null);
-            }
-            newConfig.setBaseUrl(baseUrl);
+            newConfig.setBaseUrl(request.getBaseUrl());
+            newConfig.setDisplayName(request.getDisplayName());
+            newConfig.setDefaultModel(request.getDefaultModel());
+            newConfig.setSupportedModels(request.getSupportedModels() != null ? request.getSupportedModels() : List.of());
             newConfig.setEnabled(request.getEnabled() != null ? request.getEnabled() : true);
 
             llmProviderConfigMapper.insert(newConfig);
@@ -181,6 +184,42 @@ public class LlmProviderService {
         // 返回更新后的配置
         LlmProviderConfig updated = llmProviderConfigMapper.findByProvider(normalizedProvider);
         return toResponse(updated);
+    }
+
+    /**
+     * 删除供应商配置记录。
+     *
+     * <p>V1.8.0 起目录全入库，删除语义统一：删除该供应商的数据库行，
+     * 内置种子行与自定义行同等对待——删除后从列表消失（需重新配置/添加才能恢复）。
+     *
+     * <p>安全约束：若有 Agent 的 {@code llm_provider} 引用该供应商，则拒绝删除
+     * （引用它的 Agent 执行时会因 Key 缺失 fail-fast），提示先改绑这些 Agent。
+     *
+     * @param provider 供应商标识
+     * @throws BusinessException 当配置不存在，或仍有 Agent 引用该供应商时抛出
+     */
+    @Transactional
+    public void delete(String provider) {
+        String normalizedProvider = provider == null ? "" : provider.trim();
+        if (normalizedProvider.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAM_MISSING, "provider 不能为空");
+        }
+
+        if (!llmProviderConfigMapper.existsByProvider(normalizedProvider)) {
+            throw new BusinessException(ErrorCode.LLM_PROVIDER_NOT_FOUND,
+                    "供应商配置不存在：" + normalizedProvider);
+        }
+
+        // 引用检查：防止删除后引用它的 Agent 执行链断裂
+        int agentCount = agentMapper.countByLlmProvider(normalizedProvider);
+        if (agentCount > 0) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID,
+                    String.format("仍有 %d 个 Agent 在使用供应商「%s」，请先在 Agent 管理中修改这些 Agent 的供应商后再删除",
+                            agentCount, normalizedProvider));
+        }
+
+        llmProviderConfigMapper.deleteByProvider(normalizedProvider);
+        log.info("删除 LLM 供应商配置：provider={}", normalizedProvider);
     }
 
     /**
@@ -319,26 +358,16 @@ public class LlmProviderService {
     }
 
     /**
-     * 将实体转换为脱敏响应 DTO（目录信息缺失时的降级版本，目录字段为空）。
+     * 将实体转换为脱敏响应 DTO（V1.8.0 目录入库：全部字段来自数据库行本身）。
+     *
+     * @param config 数据库配置实体（含展示元数据）
      */
     private LlmProviderResponse toResponse(LlmProviderConfig config) {
-        return toResponse(config, null);
-    }
-
-    /**
-     * 将实体 + 目录条目合并为脱敏响应 DTO。
-     *
-     * @param config 数据库配置实体（提供 baseUrl/enabled/hasApiKey/时间戳）
-     * @param entry  目录条目（提供 displayName/defaultModel/supportedModels），可为 null
-     */
-    private LlmProviderResponse toResponse(LlmProviderConfig config, LlmProviderCatalog.CatalogEntry entry) {
         LlmProviderResponse response = new LlmProviderResponse();
         response.setProvider(config.getProvider());
-        if (entry != null) {
-            response.setDisplayName(entry.displayName());
-            response.setDefaultModel(entry.defaultModel());
-            response.setSupportedModels(entry.supportedModels());
-        }
+        response.setDisplayName(config.getDisplayName());
+        response.setDefaultModel(config.getDefaultModel());
+        response.setSupportedModels(config.getSupportedModels() != null ? config.getSupportedModels() : List.of());
         response.setBaseUrl(config.getBaseUrl());
         response.setEnabled(config.getEnabled());
         boolean hasKey = config.getApiKeyEncrypted() != null && config.getApiKeyEncrypted().length > 0;
@@ -350,22 +379,4 @@ public class LlmProviderService {
         return response;
     }
 
-    /**
-     * 构建目录基底的占位响应（数据库无记录的供应商）。
-     *
-     * @param entry 目录条目
-     * @return keySource=NONE 的占位响应，运行属性取目录默认值
-     */
-    private LlmProviderResponse toCatalogOnlyResponse(LlmProviderCatalog.CatalogEntry entry) {
-        LlmProviderResponse response = new LlmProviderResponse();
-        response.setProvider(entry.provider());
-        response.setDisplayName(entry.displayName());
-        response.setBaseUrl(entry.baseUrl());
-        response.setDefaultModel(entry.defaultModel());
-        response.setSupportedModels(entry.supportedModels());
-        response.setEnabled(true);
-        response.setHasApiKey(false);
-        response.setKeySource("NONE");
-        return response;
-    }
 }

@@ -8,31 +8,43 @@
         <result property="provider" column="provider"/>
         <result property="apiKeyEncrypted" column="api_key_encrypted"/>
         <result property="baseUrl" column="base_url"/>
+        <!-- 展示元数据（V1.8.0 目录入库）：显示名 / 默认模型 / 模型列表（JSONB 字符串数组） -->
+        <result property="displayName" column="display_name"/>
+        <result property="defaultModel" column="default_model"/>
+        <result property="supportedModels" column="supported_models"
+                typeHandler="com.agentforge.common.JsonStringListTypeHandler"/>
         <result property="enabled" column="enabled"/>
         <result property="createdAt" column="created_at"/>
         <result property="updatedAt" column="updated_at"/>
     </resultMap>
 
     <select id="findById" resultMap="llmProviderConfigResultMap">
-        SELECT id, provider, api_key_encrypted, base_url, enabled, created_at, updated_at
+        SELECT id, provider, api_key_encrypted, base_url, display_name, default_model, supported_models,
+               enabled, created_at, updated_at
         FROM llm_provider_config WHERE id = #{id}
     </select>
 
     <select id="findByProvider" resultMap="llmProviderConfigResultMap">
-        SELECT id, provider, api_key_encrypted, base_url, enabled, created_at, updated_at
+        SELECT id, provider, api_key_encrypted, base_url, display_name, default_model, supported_models,
+               enabled, created_at, updated_at
         FROM llm_provider_config WHERE provider = #{provider}
     </select>
 
     <select id="findAll" resultMap="llmProviderConfigResultMap">
-        SELECT id, provider, api_key_encrypted, base_url, enabled, created_at, updated_at
+        SELECT id, provider, api_key_encrypted, base_url, display_name, default_model, supported_models,
+               enabled, created_at, updated_at
         FROM llm_provider_config
-        ORDER BY provider ASC
+        ORDER BY id ASC
     </select>
 
     <insert id="insert" parameterType="com.agentforge.llm.entity.LlmProviderConfig"
             useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO llm_provider_config (provider, api_key_encrypted, base_url, enabled)
-        VALUES (#{provider}, #{apiKeyEncrypted}, #{baseUrl}, #{enabled})
+        INSERT INTO llm_provider_config (provider, api_key_encrypted, base_url,
+                                         display_name, default_model, supported_models, enabled)
+        VALUES (#{provider}, #{apiKeyEncrypted}, #{baseUrl},
+                #{displayName}, #{defaultModel},
+                #{supportedModels, typeHandler=com.agentforge.common.JsonStringListTypeHandler},
+                #{enabled})
     </insert>
 
     <update id="update" parameterType="com.agentforge.llm.entity.LlmProviderConfig">
@@ -40,6 +52,10 @@
         <set>
             <if test="apiKeyEncrypted != null">api_key_encrypted = #{apiKeyEncrypted},</if>
             <if test="baseUrl != null">base_url = #{baseUrl},</if>
+            <if test="displayName != null">display_name = #{displayName},</if>
+            <if test="defaultModel != null">default_model = #{defaultModel},</if>
+            <if test="supportedModels != null">supported_models =
+                #{supportedModels, typeHandler=com.agentforge.common.JsonStringListTypeHandler},</if>
             <if test="enabled != null">enabled = #{enabled},</if>
         </set>
         WHERE provider = #{provider}
@@ -48,5 +64,10 @@
     <select id="existsByProvider" resultType="boolean">
         SELECT EXISTS(SELECT 1 FROM llm_provider_config WHERE provider = #{provider})
     </select>
+
+    <!-- 删除供应商配置行（V1.8.0 起目录入库：删除即从列表消失，含种子行；内置/自定义语义统一） -->
+    <delete id="deleteByProvider">
+        DELETE FROM llm_provider_config WHERE provider = #{provider}
+    </delete>
 
 </mapper>

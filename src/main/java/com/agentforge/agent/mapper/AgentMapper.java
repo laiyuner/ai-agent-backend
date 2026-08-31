@@ -81,4 +81,15 @@ public interface AgentMapper {
      * @return 引用该 Agent 的工作流节点数量（0 表示无引用，可安全删除）
      */
     int countByWorkflowNode(@Param("agentId") Long agentId);
+
+    /**
+     * 统计使用指定 LLM 供应商的 Agent 数量，用于删除供应商配置前的引用检查。
+     *
+     * <p>删除供应商配置会使引用它的 Agent 执行时 fail-fast（Key 缺失），
+     * 因此删除前必须确认无 Agent 引用。
+     *
+     * @param provider LLM 供应商标识（如 zhipu / deepseek / 自定义 provider）
+     * @return 使用该供应商的 Agent 数量（0 表示无引用，可安全删除）
+     */
+    int countByLlmProvider(@Param("provider") String provider);
 }

@@ -390,7 +390,7 @@ CREATE DATABASE ai_agent;
 
 gRPC 协议定义见 `src/main/proto/agent_runtime.proto`，与 Python Runtime 共享（`python/generate_proto.py` 生成桩代码）。
 
-**LLM API Key 唯一来源：数据库**。生产环境 Java 与 Python 部署在不同目录，无法共享 .env，因此架构上约定 API Key 只存 `llm_provider_config` 表（AES-256-GCM 加密），执行时由 Java 引擎解密后随 gRPC 请求下发给 Python Runtime；Python 端（`llm_provider.py`）不做任何环境变量/.env 兜底。grpc 模式下 Key 缺失会在构建节点请求时快速失败（run 标记 FAILED，错误信息含配置指引）；`python/.env` 中的 `ZHIPU_API_KEY` 等变量已废弃，需在【LLM 供应商管理】页面配置。供应商可选列表由后端 `LlmProviderCatalog` 内置目录统一下发（与 Python `PROVIDER_DEFAULTS` 严格对齐：zhipu/deepseek/openai）。
+**LLM API Key 唯一来源：数据库**。生产环境 Java 与 Python 部署在不同目录，无法共享 .env，因此架构上约定 API Key 只存 `llm_provider_config` 表（AES-256-GCM 加密），执行时由 Java 引擎解密后随 gRPC 请求下发给 Python Runtime；Python 端（`llm_provider.py`）不做任何环境变量/.env 兜底。grpc 模式下 Key 缺失会在构建节点请求时快速失败（run 标记 FAILED，错误信息含配置指引）；`python/.env` 中的 `ZHIPU_API_KEY` 等变量已废弃，需在【LLM 供应商管理】页面配置。V1.8.0 起供应商目录整体入库：三家具商为迁移种子行（密钥待配置），自定义供应商（千问/混元/Ollama 等）经 PUT upsert 创建，展示元数据（显示名/默认模型/模型列表）存 `display_name/default_model/supported_models` 列；Python 端无供应商白名单，任意 OpenAI 兼容供应商均可执行。
 
 **Python Runtime 主要模块**：
 

@@ -98,4 +98,9 @@
         SELECT COUNT(*) FROM workflow_node WHERE agent_id = #{agentId}
     </select>
 
+    <!-- 删除供应商配置前的引用检查：统计使用该供应商的 Agent 数量 -->
+    <select id="countByLlmProvider" resultType="int">
+        SELECT COUNT(*) FROM agent WHERE llm_provider = #{provider}
+    </select>
+
 </mapper>

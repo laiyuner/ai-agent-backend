@@ -10,26 +10,26 @@ import java.util.List;
  * <p>用于 API 响应，不返回原始 API Key，只返回 {@code hasApiKey} 布尔值表示是否已配置。
  * 避免敏感凭证泄露到接口层。
  *
- * <p>列表接口以 {@link com.agentforge.llm.service.LlmProviderCatalog} 内置目录为基底，
- * 即使 llm_provider_config 表中没有记录，也会返回全部内置供应商（目录属性 + keySource=NONE），
- * 保证 LLM 供应商页与 Agent 配置抽屉始终有可选列表。
+ * <p>V1.8.0 起供应商目录整体入库（代码内置目录已移除），全部字段直接来自
+ * {@code llm_provider_config} 表行；内置三家为迁移种子行（密钥待用户配置），
+ * 自定义供应商经 PUT upsert 创建，与内置行结构完全一致。
  */
 @Data
 public class LlmProviderResponse {
 
-    /** 供应商标识，如 zhipu / deepseek / openai */
+    /** 供应商标识，如 zhipu / deepseek / openai / 自定义 qwen */
     private String provider;
 
-    /** 供应商显示名称（来自内置目录，前端直接展示） */
+    /** 供应商显示名称（数据库 display_name 列，前端直接展示） */
     private String displayName;
 
-    /** LLM API 基础 URL，为空时使用供应商默认 URL */
+    /** LLM API 基础 URL（数据库 base_url 列） */
     private String baseUrl;
 
-    /** 默认模型（来自内置目录） */
+    /** 默认模型（数据库 default_model 列，Agent 抽屉预选用） */
     private String defaultModel;
 
-    /** 可选模型列表（来自内置目录，前端模型下拉用） */
+    /** 可选模型列表（数据库 supported_models 列，前端模型下拉用） */
     private List<String> supportedModels;
 
     /** 是否启用 */
@@ -46,9 +46,9 @@ public class LlmProviderResponse {
      */
     private String keySource;
 
-    /** 创建时间（目录基底且未在数据库配置时为 null） */
+    /** 创建时间（数据库行创建时间；种子行为迁移执行时间） */
     private java.time.OffsetDateTime createdAt;
 
-    /** 更新时间（目录基底且未在数据库配置时为 null） */
+    /** 更新时间（数据库行最后更新时间） */
     private java.time.OffsetDateTime updatedAt;
 }
