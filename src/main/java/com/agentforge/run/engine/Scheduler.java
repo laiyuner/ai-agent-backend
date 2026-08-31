@@ -287,9 +287,10 @@ public class Scheduler {
         int attempt = 0;
 
         while (true) {
-            // 检查终止
+            // 检查终止：状态用 TERMINATED（而非 SKIPPED）以区分"执行到一半被用户终止"
+            // 与"条件不满足被跳过"——审计场景下两者语义完全不同
             if (isCancelled(runId)) {
-                return NodeResult.builder().status("SKIPPED").errorMsg("执行已终止").build();
+                return NodeResult.builder().status("TERMINATED").errorMsg("执行被用户终止").build();
             }
 
             // 异步执行节点

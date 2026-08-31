@@ -90,4 +90,18 @@ public interface NodeRunMapper {
     int updateRetryCount(@Param("id") Long id,
                          @Param("retryCount") int retryCount,
                          @Param("status") String status);
+
+    /**
+     * 将指定工作流执行下所有 PENDING 状态的节点记录批量置为 TERMINATED（收尾清理）。
+     *
+     * <p>使用场景：工作流被用户终止（协作式终止发生在层间边界）时，后续层的节点
+     * 从未开跑、记录停留在 PENDING——若不收尾，审计页会误以为这些节点仍在等待执行。
+     * 终止收尾时将其统一标记为 TERMINATED，与 run 级终态保持一致。
+     *
+     * @param workflowRunId 工作流执行记录 ID
+     * @param errorMsg 终止原因（写入 error_msg，如"工作流被终止时未开跑"）
+     * @return 受影响行数（即被收尾的 PENDING 节点数）
+     */
+    int markPendingAsTerminated(@Param("workflowRunId") Long workflowRunId,
+                                @Param("errorMsg") String errorMsg);
 }

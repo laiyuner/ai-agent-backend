@@ -35,6 +35,12 @@ public class AgentResponse {
     /** LLM 调用参数 */
     private Map<String, Object> llmParams;
 
+    /**
+     * Agent 执行模式：react / openai_functions。
+     * 供前端抽屉回显"推理架构类型"下拉框。
+     */
+    private String agentType;
+
     /** 最大重试次数 */
     private Integer retryCount;
 

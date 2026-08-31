@@ -12,6 +12,7 @@
         <result property="llmModel" column="llm_model"/>
         <result property="llmParams" column="llm_params"
                 typeHandler="com.agentforge.common.JsonObjectMapTypeHandler"/>
+        <result property="agentType" column="agent_type"/>
         <result property="retryCount" column="retry_count"/>
         <result property="retryBackoffMs" column="retry_backoff_ms"/>
         <result property="timeoutMs" column="timeout_ms"/>
@@ -25,6 +26,7 @@
 
     <select id="findById" resultMap="agentResultMap">
         SELECT a.id, a.name, a.description, a.system_prompt, a.llm_provider, a.llm_model, a.llm_params,
+               a.agent_type,
                a.retry_count, a.retry_backoff_ms, a.timeout_ms, a.owner_id, a.is_public,
                a.created_at, a.updated_at,
                COALESCE(u.display_name, u.username) AS owner_name
@@ -35,6 +37,7 @@
 
     <select id="findByPage" resultMap="agentResultMap">
         SELECT a.id, a.name, a.description, a.system_prompt, a.llm_provider, a.llm_model, a.llm_params,
+               a.agent_type,
                a.retry_count, a.retry_backoff_ms, a.timeout_ms, a.owner_id, a.is_public,
                a.created_at, a.updated_at,
                COALESCE(u.display_name, u.username) AS owner_name
@@ -67,9 +70,11 @@
     <insert id="insert" parameterType="com.agentforge.agent.entity.Agent"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO agent (name, description, system_prompt, llm_provider, llm_model, llm_params,
+                          agent_type,
                           retry_count, retry_backoff_ms, timeout_ms, owner_id, is_public)
         VALUES (#{name}, #{description}, #{systemPrompt}, #{llmProvider}, #{llmModel},
                 #{llmParams, typeHandler=com.agentforge.common.JsonObjectMapTypeHandler},
+                #{agentType},
                 #{retryCount}, #{retryBackoffMs}, #{timeoutMs}, #{ownerId}, #{isPublic})
     </insert>
 
@@ -82,6 +87,7 @@
             <if test="llmProvider != null">llm_provider = #{llmProvider},</if>
             <if test="llmModel != null">llm_model = #{llmModel},</if>
             <if test="llmParams != null">llm_params = #{llmParams, typeHandler=com.agentforge.common.JsonObjectMapTypeHandler},</if>
+            <if test="agentType != null">agent_type = #{agentType},</if>
             <if test="retryCount != null">retry_count = #{retryCount},</if>
             <if test="retryBackoffMs != null">retry_backoff_ms = #{retryBackoffMs},</if>
             <if test="timeoutMs != null">timeout_ms = #{timeoutMs},</if>

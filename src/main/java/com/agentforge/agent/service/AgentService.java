@@ -124,6 +124,7 @@ public class AgentService {
         agent.setLlmProvider(request.getLlmProvider());
         agent.setLlmModel(request.getLlmModel());
         agent.setLlmParams(request.getLlmParams() != null ? request.getLlmParams() : Map.of());
+        agent.setAgentType(request.getAgentType() != null ? request.getAgentType() : "react");
         agent.setRetryCount(request.getRetryCount() != null ? request.getRetryCount() : 3);
         agent.setRetryBackoffMs(request.getRetryBackoffMs() != null ? request.getRetryBackoffMs() : 1000L);
         agent.setTimeoutMs(request.getTimeoutMs() != null ? request.getTimeoutMs() : 60000);
@@ -180,6 +181,9 @@ public class AgentService {
         }
         if (request.getLlmParams() != null) {
             update.setLlmParams(request.getLlmParams());
+        }
+        if (request.getAgentType() != null) {
+            update.setAgentType(request.getAgentType());
         }
         if (request.getRetryCount() != null) {
             update.setRetryCount(request.getRetryCount());
@@ -262,6 +266,7 @@ public class AgentService {
         cloned.setLlmProvider(source.getLlmProvider());
         cloned.setLlmModel(source.getLlmModel());
         cloned.setLlmParams(source.getLlmParams());
+        cloned.setAgentType(source.getAgentType());
         cloned.setRetryCount(source.getRetryCount());
         cloned.setRetryBackoffMs(source.getRetryBackoffMs());
         cloned.setTimeoutMs(source.getTimeoutMs());
@@ -403,6 +408,7 @@ public class AgentService {
         response.setLlmProvider(agent.getLlmProvider());
         response.setLlmModel(agent.getLlmModel());
         response.setLlmParams(agent.getLlmParams());
+        response.setAgentType(agent.getAgentType());
         response.setRetryCount(agent.getRetryCount());
         response.setRetryBackoffMs(agent.getRetryBackoffMs());
         response.setTimeoutMs(agent.getTimeoutMs());

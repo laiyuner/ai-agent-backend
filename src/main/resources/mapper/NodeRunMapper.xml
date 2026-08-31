@@ -82,4 +82,15 @@
         WHERE id = #{id}
     </update>
 
+    <!-- 终止收尾：工作流被终止后，把从未开跑（PENDING）的节点统一置为 TERMINATED，
+         避免审计页误以为这些节点仍在等待执行；error_msg 记录终止原因 -->
+    <update id="markPendingAsTerminated">
+        UPDATE node_run
+        SET status = 'TERMINATED',
+            finished_at = CURRENT_TIMESTAMP,
+            error_msg = #{errorMsg}
+        WHERE workflow_run_id = #{workflowRunId}
+          AND status = 'PENDING'
+    </update>
+
 </mapper>

@@ -304,6 +304,16 @@ public class WorkflowExecutorService {
             // 8. 更新各节点执行记录终态
             updateNodeRunResults(runId, nodeKeyToRunId, result);
 
+            // 8.1 终止收尾：协作式终止发生在层间/重试边界，后续层节点从未开跑、
+            // 记录停留在 PENDING——统一置为 TERMINATED，保证节点终态与 run 终态一致，
+            // 审计页不会误判"仍有节点在等待执行"
+            if ("TERMINATED".equals(result.getOverallStatus())) {
+                int swept = nodeRunMapper.markPendingAsTerminated(runId, "工作流被终止时该节点未开跑");
+                if (swept > 0) {
+                    log.info("终止收尾：runId={} 将 {} 个未开跑节点置为 TERMINATED", runId, swept);
+                }
+            }
+
             // 9. 更新工作流执行记录终态
             updateRunFinalStatus(runId, result);
 
@@ -437,7 +447,9 @@ public class WorkflowExecutorService {
                 agent.getRetryCount() != null ? agent.getRetryCount() : 3);
         int timeoutMs = overrideInt(override, "timeoutMs",
                 agent.getTimeoutMs() != null ? agent.getTimeoutMs() : 60000);
-        String agentType = overrideString(override, "agentType", "react");
+        // 执行模式优先级：节点覆写 > Agent 配置（agent 表 agent_type 列） > 默认 react
+        String agentType = overrideString(override, "agentType",
+                agent.getAgentType() != null ? agent.getAgentType() : "react");
 
         Map<String, Object> llmParams = new LinkedHashMap<>();
         if (agent.getLlmParams() != null) {
@@ -812,6 +824,16 @@ public class WorkflowExecutorService {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("errorMsg", nodeResult.getErrorMsg());
                 payload.put("input", nodeResult.getInputContext());
+                eventPublisher.publishEvent(WebSocketEventType.NODE_FAILED, runId, nodeKey, payload);
+            } else if ("TERMINATED".equals(status)) {
+                // 节点执行到一半被用户终止（协作式终止在重试轮次边界生效）
+                nodeRunMapper.updateResult(nodeRunId, "TERMINATED",
+                        null, inputContextMap,
+                        null, null, nodeResult.getErrorMsg());
+                // 发布 NODE_FAILED 事件携带终止信息，前端实时视图同步节点终态
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("errorMsg", nodeResult.getErrorMsg());
+                payload.put("terminated", true);
                 eventPublisher.publishEvent(WebSocketEventType.NODE_FAILED, runId, nodeKey, payload);
             } else if ("SKIPPED".equals(status)) {
                 nodeRunMapper.updateStatus(nodeRunId, "SKIPPED");

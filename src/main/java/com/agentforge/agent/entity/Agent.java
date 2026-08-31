@@ -67,6 +67,19 @@ public class Agent {
     private Map<String, Object> llmParams;
 
     /**
+     * Agent 执行模式，对应数据库列 {@code agent_type}，非空，默认 {@code react}。
+     * <ul>
+     *   <li>{@code react}：ReAct 文本协议（Thought/Action/Action Input），
+     *       适用于不支持 function calling 的模型</li>
+     *   <li>{@code openai_functions}：原生函数调用（结构化 tool_call 通道），
+     *       长参数工具（如 write_file 的 content）成功率远高于 ReAct</li>
+     * </ul>
+     * <p>执行时优先级：节点参数覆写 &gt; 本字段 &gt; 默认 react
+     * （见 WorkflowExecutorService 构建节点执行请求的逻辑）。
+     */
+    private String agentType;
+
+    /**
      * LLM 调用失败时的最大重试次数，对应数据库列 {@code retry_count}，非空，默认 3。
      * 采用指数退避策略：backoff * 2^(retry-1)。
      */

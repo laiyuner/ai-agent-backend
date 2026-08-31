@@ -1,6 +1,7 @@
 package com.agentforge.agent.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import lombok.Data;
 
@@ -41,6 +42,13 @@ public class CreateAgentRequest {
      * 如 {"temperature":0.7,"max_tokens":2000}
      */
     private Map<String, Object> llmParams;
+
+    /**
+     * Agent 执行模式，可选，默认 react。
+     * 取值：react / openai_functions（原生函数调用）。
+     */
+    @Pattern(regexp = "react|openai_functions", message = "执行模式仅支持 react / openai_functions")
+    private String agentType;
 
     /** 最大重试次数，可选，默认 3 */
     @Positive(message = "重试次数必须为正数")
